@@ -21,7 +21,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Install pinned Android SDK tools
+        run: |
+          set -eu
+          sdk="$RUNNER_TEMP/takhti-android-sdk"
+          archive="$RUNNER_TEMP/takhti-cmdline-tools.zip"
+          mkdir -p "$sdk/cmdline-tools"
+          curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$archive"
+          printf '%s  %s\n' '2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258' "$archive" | sha256sum -c -
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses > "$RUNNER_TEMP/takhti-sdk-licenses.log"
+          set -o pipefail
+          "$manager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          printf '%s\n' "ANDROID_HOME=$sdk" "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm test
       - run: npm run build
