@@ -7,7 +7,7 @@ let state=freshState(), active=null, timer, inkFrame=0, flashId=null,saving=Prom
 try{const stored=await readState();if(stored?.version===1)state=stored;else if(stored!==undefined)throw Error('Unsupported notebook version');}catch{writable=false;message('Local storage is unavailable. Reload before writing.',true);}
 caption.value=state.text;
 function message(text,warning=false){status.textContent=text;status.classList.toggle('warning',warning);}
-function persist(){if(!writable)return;const snapshot=structuredClone(state);saving=saving.catch(()=>{}).then(()=>writeState(snapshot)).catch(()=>message('Could not save on this device. Keep this tab open.',true));}
+function persist(){if(!writable)return Promise.resolve(false);const snapshot=structuredClone(state);saving=saving.then(()=>writeState(snapshot)).then(()=>true,()=>{message('Could not save on this device. Keep this tab open.',true);return false;});return saving;}
 function draw(canvas,strokes){const {width,height}=canvas.getBoundingClientRect();if(!width||!height)return;const dpr=Math.min(devicePixelRatio||1,3);const w=Math.round(width*dpr), h=Math.round(height*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);ctx.fillStyle=ctx.strokeStyle='#254637';ctx.lineCap=ctx.lineJoin='round';
  for(const stroke of strokes){const [first,...rest]=stroke;if(!first)continue;if(!rest.length){ctx.beginPath();ctx.arc(first.x*width,first.y*height,1+first.p,0,2*Math.PI);ctx.fill();continue;}
@@ -23,8 +23,9 @@ function quiet(){clearTimeout(timer);if(writable&&(state.draft.length||state.tex
 },idleDelay);}}
 function cancelVision(){visionAllowedForDraft=false;draftEpoch++;}
 function finishCapture(record){
- state.records.unshift(record);flashId=record.id;state.draft=[];state.text=caption.value='';clearTimeout(timer);cancelVision();persist();updateInk();render();cloud?.saved(record);
- if(!status.classList.contains('warning'))message(cloud?.summary?.()||baseStatus);
+ state.records.unshift(record);flashId=record.id;state.draft=[];state.text=caption.value='';clearTimeout(timer);cancelVision();const epoch=draftEpoch;const saved=persist();updateInk();render();cloud?.saved(record);
+ if(!status.classList.contains('warning'))message('Saving on this device…');
+ void saved.then(ok=>{if(ok&&epoch===draftEpoch&&!status.classList.contains('warning'))message(cloud?.summary?.()||baseStatus);});
 }
 function autoSave(result){if(!visionAllowedForDraft||active||!state.draft.length)return;
  try{finishCapture(capture({kind:result.kind,text:result.title,strokes:state.draft,due:result.dueDate}));}
@@ -85,8 +86,9 @@ function morning(){
  const wall=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
  if(wall>=target&&state.lastDigest!==day){state.lastDigest=day;persist();const button=document.querySelector('[data-view=digest]');button.click();$('cloud-status').textContent='Today’s digest is ready.';}
 }
-timingForm.addEventListener('submit',e=>{e.preventDefault();if(!timingForm.reportValidity()||!writable)return;const data=new FormData(timingForm);
- state.timing={digestTime:data.get('digestTime'),taskTime:data.get('taskTime'),lead:data.get('lead')};persist();$('cloud-status').textContent='Reminder times saved on this device.';
+timingForm.addEventListener('submit',async e=>{e.preventDefault();if(!timingForm.reportValidity()||!writable)return;const data=new FormData(timingForm);
+ state.timing={digestTime:data.get('digestTime'),taskTime:data.get('taskTime'),lead:data.get('lead')};$('cloud-status').textContent='Saving reminder times…';
+ const ok=await persist();$('cloud-status').textContent=ok?'Reminder times saved on this device.':'Reminder times could not be saved on this device.';
 });
 window.addEventListener('focus',morning);document.addEventListener('visibilitychange',morning);setInterval(morning,60_000);morning();
 if(!standaloneAndroid&&writable)void import('./connections.mjs').then(m=>m.connectNotebook({state,persist,render,autoSave,cancelVision})).then(x=>{cloud=x;}).catch(()=>{});
