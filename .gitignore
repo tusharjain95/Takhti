@@ -6,3 +6,7 @@ playwright-report/
 test-results/
 *.jks
 *.keystore
+
+android/.gradle/
+android/**/build/
+android/local.properties
