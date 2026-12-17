@@ -13,3 +13,21 @@ test('phone layout stays inside viewport; focus, task, digest and text safety',a
  const text='<img src=x onerror=alert(1)>';await page.locator('#caption').fill(text);await page.getByRole('button',{name:'Save capture'}).click();await page.getByRole('radio',{name:'Task',exact:true}).check();await page.locator('#due').fill('2020-01-01');await page.getByRole('button',{name:'Save to notebook'}).click();
  await page.getByRole('button',{name:'Morning digest'}).click();await expect(page.getByRole('heading',{name:'Today’s three'})).toBeVisible();await expect(page.getByText(text,{exact:false})).toHaveCount(2);expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
 });
+test('reminder choices start blank and persist locally without cloud access',async({page})=>{
+ await page.goto('/');await page.getByText('Settings',{exact:true}).click();
+ const time=page.getByLabel('Date-only task start');await expect(time).toHaveValue('');
+ await time.fill('09:15');await page.getByLabel('Minutes before').fill('20');await page.getByRole('button',{name:'Save reminder times'}).click();
+ await expect(page.getByText('Reminder times saved on this device.')).toBeVisible();await page.reload();await page.getByText('Settings',{exact:true}).click();await expect(time).toHaveValue('09:15');await expect(page.getByLabel('Minutes before')).toHaveValue('20');
+});
+test('opt-in never sends an old draft and a quota failure keeps the new ink',async({page})=>{
+ let requests=0;
+ await page.route('**/api/features',r=>r.fulfill({json:{googleClientId:'fixture',aiAvailable:true}}));
+ await page.route('https://accounts.google.com/gsi/client',r=>r.fulfill({contentType:'text/javascript',body:`window.google={accounts:{id:{initialize(o){window.cb=o.callback;},renderButton(el){const b=document.createElement('button');b.textContent='Fixture sign-in';b.onclick=()=>window.cb({credential:'fixture'});el.append(b);},disableAutoSelect(){}},oauth2:{initTokenClient(){return {};}}}};`}));
+ await page.route('**/api/owner-session',r=>r.fulfill({json:{ok:true}}));
+ await page.route('**/api/classify',r=>{requests++;return r.fulfill({status:429,json:{mode:'rate-limited'}});});
+ await page.goto('/');await draw(page);
+ await page.getByText('Settings',{exact:true}).click();await page.getByRole('button',{name:'Fixture sign-in'}).click();await page.getByLabel('Auto-sort new ink for this session').check();
+ await page.waitForTimeout(4200);expect(requests).toBe(0);await page.locator('#save').scrollIntoViewIfNeeded();await store(page,'Note');
+ await page.locator('#ink').scrollIntoViewIfNeeded();await draw(page);
+ await expect.poll(()=>requests,{timeout:6500}).toBe(1);await expect(page.getByText('Auto-sort is taking a break.',{exact:false})).toBeVisible();await expect(page.getByRole('button',{name:'Save capture'})).toBeEnabled();
+});
