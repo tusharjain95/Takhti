@@ -1,0 +1,27 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.takhti.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.takhti.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    sourceSets { main { assets.srcDir('../../dist') } }
+    signingConfigs {
+        if (System.getenv('TAKHTI_KEYSTORE')) {
+            release {
+                storeFile file(System.getenv('TAKHTI_KEYSTORE'))
+                storePassword System.getenv('TAKHTI_SIGNING_PASSWORD')
+                keyAlias 'takhti-release'
+                keyPassword System.getenv('TAKHTI_SIGNING_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { if (System.getenv('TAKHTI_KEYSTORE')) signingConfig signingConfigs.release }
+    }
+}
