@@ -1,0 +1,53 @@
+name: Takhti Android APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-apk:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Sign the APK
+        env:
+          KEYSTORE_B64: ${{ secrets.TAKHTI_ANDROID_KEYSTORE_B64 }}
+          TAKHTI_SIGNING_PASSWORD: ${{ secrets.TAKHTI_ANDROID_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" && test -n "$TAKHTI_SIGNING_PASSWORD" || { echo 'Takhti Android signing secrets are not configured.'; exit 1; }
+          umask 077
+          signing_file=$(mktemp "$RUNNER_TEMP/takhti-release-XXXXXX")
+          trap 'rm -f "$signing_file"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$signing_file"
+          export TAKHTI_KEYSTORE="$signing_file"
+          gradle -p android --no-daemon assembleRelease
+      - name: Verify release signing and package
+        run: |
+          set -euo pipefail
+          mkdir -p apk-out
+          cp android/app/build/outputs/apk/release/app-release.apk apk-out/Takhti-Android.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs apk-out/Takhti-Android.apk
+          (cd apk-out && sha256sum Takhti-Android.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: takhti-signed-android-apk
+          path: apk-out/
+          retention-days: 14
+          if-no-files-found: error
