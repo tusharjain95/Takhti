@@ -19,3 +19,9 @@ export function capture({kind,text,strokes,due='',id=crypto.randomUUID(),created
   return {id,kind,title,strokes:structuredClone(strokes),due:kind==='task'?due:'',done:false,createdAt};
 }
 export function resume(records) {return records.find(r=>r.kind==='breadcrumb'&&!r.done)??null;}
+
+export function writingDays(records, time=new Date(), zone='Asia/Kolkata') {
+  const used = new Set(records.map(r=>dayKey(new Date(r.createdAt),zone)));
+  const today = new Date(`${dayKey(time,zone)}T00:00:00Z`);
+  return Array.from({length:7},(_,i)=>{const day=new Date(today);day.setUTCDate(day.getUTCDate()+i-6);const date=day.toISOString().slice(0,10);return {date,label:new Intl.DateTimeFormat('en',{timeZone:'UTC',weekday:'short'}).format(day),wrote:used.has(date),today:i===6};});
+}
