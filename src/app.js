@@ -3,7 +3,7 @@ import {readState,writeState} from './storage.js';
 const $=id=>document.getElementById(id), ink=$('ink'), caption=$('caption'), status=$('status');
 const captureDialog=$('capture-dialog'), detail=$('entry-dialog'), form=$('capture-form');
 const baseStatus='Saved on this device. AI and Google sync are off.';
-let state=freshState(), active=null, timer, inkFrame=0, flashId=null,saving=Promise.resolve(), view='all', selected=null, lock=null, installPrompt=null, writable=true;
+let state=freshState(), active=null, timer, inkFrame=0, flashId=null,saving=Promise.resolve(), view='all', selected=null, lock=null, installPrompt=null, writable=true, cloud=null, draftEpoch=0, visionAllowedForDraft=false;
 try{const stored=await readState();if(stored?.version===1)state=stored;else if(stored!==undefined)throw Error('Unsupported notebook version');}catch{writable=false;message('Local storage is unavailable. Reload before writing.',true);}
 caption.value=state.text;
 function message(text,warning=false){status.textContent=text;status.classList.toggle('warning',warning);}
@@ -16,29 +16,44 @@ function draw(canvas,strokes){const {width,height}=canvas.getBoundingClientRect(
 function updateInk(){draw(ink,active?[...state.draft,active.points]:state.draft);$('guide').hidden=!!(state.draft.length||active);$('undo').disabled=!state.draft.length||!writable;$('save').disabled=!(state.draft.length||state.text.trim())||!writable;}
 function point(e){const r=ink.getBoundingClientRect();const clamp=x=>Math.max(0,Math.min(1,x));return {x:clamp((e.clientX-r.left)/r.width),y:clamp((e.clientY-r.top)/r.height),p:e.pressure>0?e.pressure:.5};}
 function requestInk(){if(!inkFrame)inkFrame=requestAnimationFrame(()=>{inkFrame=0;updateInk();});}
-function quiet(){clearTimeout(timer);if(writable&&(state.draft.length||state.text.trim())){timer=setTimeout(()=>{if(!active&&!status.classList.contains('warning'))message('Capture ready. AI is off; save it to sort it.');},idleDelay);}}
-ink.addEventListener('pointerdown',e=>{if(!writable||active||e.button!==0)return;clearTimeout(timer);if(!status.classList.contains('warning'))message('Writing…');ink.setPointerCapture(e.pointerId);active={id:e.pointerId,points:[point(e)]};updateInk();});
+function quiet(){clearTimeout(timer);if(writable&&(state.draft.length||state.text.trim())){const epoch=draftEpoch;timer=setTimeout(()=>{
+ if(active||epoch!==draftEpoch)return;
+ if(visionAllowedForDraft&&cloud?.visionEnabled())void cloud.idle({strokes:state.draft,epoch,current:()=>!active&&draftEpoch===epoch&&visionAllowedForDraft});
+ else if(!status.classList.contains('warning'))message('Capture ready. Save it to sort it.');
+},idleDelay);}}
+function cancelVision(){visionAllowedForDraft=false;draftEpoch++;}
+function finishCapture(record){
+ state.records.unshift(record);flashId=record.id;state.draft=[];state.text=caption.value='';clearTimeout(timer);cancelVision();persist();updateInk();render();cloud?.saved(record);
+ if(!status.classList.contains('warning'))message(cloud?.summary?.()||baseStatus);
+}
+function autoSave(result){if(!visionAllowedForDraft||active||!state.draft.length)return;
+ try{finishCapture(capture({kind:result.kind,text:result.title,strokes:state.draft,due:result.dueDate}));}
+ catch{message('Could not sort automatically. Your draft is still here.');}
+}
+
+ink.addEventListener('pointerdown',e=>{if(!writable||active||e.button!==0)return;clearTimeout(timer);draftEpoch++;if(!state.draft.length&&!state.text.trim())visionAllowedForDraft=cloud?.visionEnabled()===true;else if(!cloud?.visionEnabled())visionAllowedForDraft=false;if(!status.classList.contains('warning'))message('Writing…');ink.setPointerCapture(e.pointerId);active={id:e.pointerId,points:[point(e)]};updateInk();});
 ink.addEventListener('pointermove',e=>{if(active?.id!==e.pointerId)return;const samples=e.getCoalescedEvents?.();for(const p of samples?.length?samples:[e])active.points.push(point(p));requestInk();});
 function finish(e){if(active?.id!==e.pointerId)return;if(e.type==='pointerup')active.points.push(point(e));state.draft.push(active.points);active=null;persist();updateInk();quiet();}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])ink.addEventListener(event,finish);
 new ResizeObserver(updateInk).observe(ink);
 caption.disabled=!writable;
-caption.addEventListener('input',()=>{state.text=caption.value;persist();updateInk();quiet();});
-$('undo').addEventListener('click',()=>{state.draft.pop();persist();updateInk();quiet();});
+caption.addEventListener('input',()=>{cancelVision();state.text=caption.value;persist();updateInk();quiet();});
+$('undo').addEventListener('click',()=>{draftEpoch++;state.draft.pop();persist();updateInk();quiet();});
 function focusMode(on){document.body.classList.toggle('focus-mode',on);$('focus').setAttribute('aria-pressed',String(on));$('focus').textContent=on?'Exit focus':'Focus';}
 $('focus').addEventListener('click',()=>focusMode(!document.body.classList.contains('focus-mode')));
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!captureDialog.open&&!detail.open)focusMode(false);});
-$('save').addEventListener('click',()=>{form.reset();$('due-row').hidden=true;captureDialog.showModal();});
+$('save').addEventListener('click',()=>{form.reset();$('due-row').hidden=true;cancelVision();captureDialog.showModal();});
 $('cancel').addEventListener('click',()=>captureDialog.close());
 form.addEventListener('change',()=>{$('due-row').hidden=new FormData(form).get('kind')!=='task';});
 form.addEventListener('submit',e=>{e.preventDefault();const fields=new FormData(form);try{
- const saved=capture({kind:fields.get('kind'),text:state.text,strokes:state.draft,due:fields.get('kind')==='task'?fields.get('due'):''});state.records.unshift(saved);flashId=saved.id;state.draft=[];state.text=caption.value='';clearTimeout(timer);captureDialog.close();persist();updateInk();render();if(!status.classList.contains('warning'))message(baseStatus);
+ const saved=capture({kind:fields.get('kind'),text:state.text,strokes:state.draft,due:fields.get('kind')==='task'?fields.get('due'):'',taskTime:fields.get('kind')==='task'?fields.get('task-time'):''});
+ if(captureDialog.open)captureDialog.close();finishCapture(saved);
  }catch(err){captureDialog.close();message(err.message,true);}});
 function title(r){return r.title||`Handwritten ${r.kind}`;}
 function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;$('detail-done').hidden=!writable||r.kind==='note';$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
 new ResizeObserver(()=>{if(detail.open&&selected){const r=state.records.find(r=>r.id===selected);if(r?.strokes.length)draw($('detail-ink'),r.strokes);}}).observe($('detail-ink'));
 $('detail-close').addEventListener('click',()=>detail.close());
-$('detail-done').addEventListener('click',()=>{const r=state.records.find(r=>r.id===selected);if(!r||!writable)return;r.done=!r.done;persist();render();detail.close();});
+$('detail-done').addEventListener('click',()=>{const r=state.records.find(r=>r.id===selected);if(!r||!writable)return;r.done=!r.done;persist();cloud?.saved(r,{edited:true});render();detail.close();});
 $('resume').addEventListener('click',()=>{const r=resume(state.records);if(r)open(r);else if(!status.classList.contains('warning'))message('No open breadcrumb yet. Save where you left off as a breadcrumb.');});
 function entry(r){const b=document.createElement('button');b.className='entry';b.dataset.kind=r.kind;if(r.id===flashId)b.classList.add('new-entry');b.textContent=title(r);const sub=document.createElement('small');sub.textContent=[r.kind,r.due&&`due ${r.due}`,r.done&&'done'].filter(Boolean).join(' · ');b.append(sub);b.onclick=()=>open(r);return b;}
 function empty(text){const p=document.createElement('p');p.className='empty';p.textContent=text;return p;}
@@ -57,6 +72,22 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installProm
 $('install').addEventListener('click',async()=>{if(!installPrompt)return;await installPrompt.prompt();installPrompt=null;$('install').hidden=true;});
 window.addEventListener('appinstalled',()=>{$('install').hidden=true;});
 const standaloneAndroid=location.hostname==='appassets.androidplatform.net';
-if(standaloneAndroid){$('awake').hidden=true;}
+if(standaloneAndroid){$('awake').hidden=true;$('privacy-link').hidden=true;}
 if('serviceWorker' in navigator&&!standaloneAndroid)navigator.serviceWorker.register('/sw.js').catch(()=>{if(!status.classList.contains('warning'))message('Offline app setup unavailable in this browser.');});
 updateInk();render();awakeLabel();void keepAwake();
+state.timing??={digestTime:'',taskTime:'',lead:''};
+const timingForm=$('timing-form');
+for(const k of ['digestTime','taskTime','lead'])timingForm.elements.namedItem(k).value=state.timing[k];
+function morning(){
+ const target=state.timing.digestTime;
+ if(!target||document.hidden)return;
+ const now=new Date(), day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+ const wall=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
+ if(wall>=target&&state.lastDigest!==day){state.lastDigest=day;persist();const button=document.querySelector('[data-view=digest]');button.click();$('cloud-status').textContent='Today’s digest is ready.';}
+}
+timingForm.addEventListener('submit',e=>{e.preventDefault();if(!timingForm.reportValidity()||!writable)return;const data=new FormData(timingForm);
+ state.timing={digestTime:data.get('digestTime'),taskTime:data.get('taskTime'),lead:data.get('lead')};persist();$('cloud-status').textContent='Reminder times saved on this device.';
+});
+window.addEventListener('focus',morning);document.addEventListener('visibilitychange',morning);setInterval(morning,60_000);morning();
+if(!standaloneAndroid&&writable)void import('./connections.mjs').then(m=>m.connectNotebook({state,persist,render,autoSave,cancelVision})).then(x=>{cloud=x;}).catch(()=>{});
+
