@@ -12,11 +12,12 @@ export function digest(records,time=new Date(),zone='Asia/Kolkata') {
   const pending=records.filter(r=>r.kind==='task'&&!r.done);
   return {today:pending.filter(r=>r.due&&r.due<=today).sort((a,b)=>a.due.localeCompare(b.due)||a.createdAt.localeCompare(b.createdAt)).slice(0,3),yesterday:pending.filter(r=>r.due&&r.due<=yesterday),breadcrumb:records.find(r=>r.kind==='breadcrumb'&&!r.done&&dayKey(new Date(r.createdAt),zone)===yesterday)??null};
 }
-export function capture({kind,text,strokes,due='',id=crypto.randomUUID(),createdAt=new Date().toISOString()}) {
+export function capture({kind,text,strokes,due='',taskTime='',id=crypto.randomUUID(),createdAt=new Date().toISOString()}) {
   const title=text.trim();
   if (!categories.includes(kind)||(!title&&!strokes.length)) throw new Error('Write or type something before saving.');
   if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due)||Number.isNaN(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due)) throw new Error('Choose a real date.');
-  return {id,kind,title,strokes:structuredClone(strokes),due:kind==='task'?due:'',done:false,createdAt};
+  if(taskTime&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(taskTime))throw new Error('Choose a valid task time.');
+  return {id,kind,title,strokes:structuredClone(strokes),due:kind==='task'?due:'',taskTime:kind==='task'&&due?taskTime:'',done:false,createdAt};
 }
 export function resume(records) {return records.find(r=>r.kind==='breadcrumb'&&!r.done)??null;}
 
