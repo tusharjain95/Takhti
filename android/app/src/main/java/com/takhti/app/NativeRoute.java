@@ -35,6 +35,7 @@ final class NativeRoute {
             }
             if("generativelanguage.googleapis.com".equals(h)){
                 if(method.equals("POST")&&p.equals("/v1beta/models/gemini-3.5-flash-lite:generateContent")&&u.getRawQuery()==null)return new NativeRoute(u,GEMINI);
+                if(method.equals("GET")&&p.equals("/v1beta/models")&&u.getRawQuery()==null)return new NativeRoute(u,GEMINI);
                 return null;
             }
             if(!"www.googleapis.com".equals(h))return null;
