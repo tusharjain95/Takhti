@@ -39,6 +39,14 @@ export async function uploadRevision(token,rev,fetchImpl=fetch){
   const meta={name:NAME,parents:['appDataFolder'],mimeType:'application/json',appProperties:{takhtiRevision:rev.revisionId}};
   return googleJson(`${UPLOAD}/files?uploadType=multipart&fields=id`,token,{method:'POST',headers:{'content-type':`multipart/related; boundary=${b}`},body:`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${body}\r\n--${b}--`},fetchImpl);
 }
+export async function probeDrive(token,fetchImpl=fetch){
+ const q=new URLSearchParams({spaces:'appDataFolder',fields:'files(id)',pageSize:'1'});
+ try{const r=await fetchImpl(`${DRIVE}/files?${q}`,{headers:{authorization:`Bearer ${token}`},signal:AbortSignal.timeout(8000)});return r.ok;}catch{return false;}
+}
+export async function probeCalendar(token,calendarId,fetchImpl=fetch){
+ if(!calendarId)return false;
+ try{const r=await fetchImpl(`${CAL}/calendars/${encodeURIComponent(calendarId)}/events?maxResults=1`,{headers:{authorization:`Bearer ${token}`},signal:AbortSignal.timeout(8000)});return r.ok;}catch{return false;}
+}
 export async function createCalendar(token,fetchImpl=fetch){
   return googleJson(`${CAL}/calendars`,token,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({summary:'Takhti',description:'Tasks captured in Takhti',timeZone:'Asia/Kolkata'})},fetchImpl);
 }
