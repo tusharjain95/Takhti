@@ -1,4 +1,4 @@
-import {makeGoogleClient} from './cloud-client.mjs';
+import {makeGoogleClient,sessionRemembered} from './cloud-client.mjs';
 import {downloadRevisions,uploadRevision,mergeRevisions,createCalendar,getCalendarPointer,setCalendarPointer,schedule,makeCalendarEvent} from './google-records.mjs';
 import {presentInk,makeVisionGate} from './vision-client.mjs';
 const $=x=>document.getElementById(x);
@@ -57,6 +57,10 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   if(!config.googleClientId)return local();
   $('cloud-panel').hidden=false;
   google=await makeGoogleClient(config,$('google-login'),()=>{update();notify('Verified Google account. Choose which service to connect.');},e=>notify(e.message));
+  if(sessionRemembered()){
+   const back=await google.restore();
+   if(back.linked){driveLinked=true;canSchedule=back.calendar;update();await flush({pull:true});if(!status.classList.contains('warning'))notify('Reconnected to Google Drive.');}
+  }
   $('connect-drive').onclick=()=>grant(false);$('connect-calendar').onclick=()=>grant(true);$('sync-drive').onclick=()=>flush({pull:true});
   $('auto-vision').addEventListener('change',cancelVision);
   $('cloud-logout').onclick=()=>{cancelVision();google.clear();driveLinked=canSchedule=safeToMakeCalendar=false;notify('Disconnected for this tab. Local captures are retained.');update();};
@@ -85,6 +89,15 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
    try{await schedule(google.accessToken,cache.calendarId,makeCalendarEvent(r,{localTime:chosen,reminderMinutes:Number(lead)}));notify('Task added to your Takhti calendar.');}
    catch{notify('Task saved locally, but Calendar did not accept it.');}
   })();
+ },remove:async id=>{
+  const index=state.records.findIndex(r=>r.id===id);
+  if(index<0)return;
+  const [record]=state.records.splice(index,1);
+  const tombstone={version:1,revisionId:crypto.randomUUID(),updatedAt:new Date().toISOString(),record:structuredClone(record),deleted:true};
+  cache.revisions[id]=tombstone;cache.outbox=cache.outbox.filter(r=>r.record.id!==id);cache.outbox.push(tombstone);
+  persist();render();
+  if(driveLinked)await flush();
+  notify(driveLinked?'Deleted. Other devices drop it on their next sync.':'Deleted from this device.');
  },summary:()=>driveLinked?'Saved on this device. Drive sync is connected.':'Saved on this device. Drive sync is off.',
  visionEnabled:()=>!!(config?.aiAvailable&&google?.idToken&&$('auto-vision').checked),async idle({strokes,epoch,current}){
   if(!this.visionEnabled()||!strokes.length||epoch===visionEpoch||!current())return;
