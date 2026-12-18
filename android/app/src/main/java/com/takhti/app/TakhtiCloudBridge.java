@@ -50,7 +50,7 @@ final class TakhtiCloudBridge {
     final Activity device;
     final ThreadPoolExecutor io=new ThreadPoolExecutor(2,3,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(24));
     volatile String ownerToken, workspaceToken, ownerAccount, webClientId;
-    volatile boolean calendarGranted;
+    volatile boolean calendarGranted, dialogOpen;
     volatile int generation;
     JavaScriptReplyProxy consentReply;
     String consentId;
@@ -82,6 +82,7 @@ final class TakhtiCloudBridge {
                 case "ai-key-status": done(reply,id,200,"{\"saved\":"+(aiKey()!=null)+"}"); break;
                 case "ai-key-clear": aiKeyClear(); done(reply,id,200,"{}"); break;
                 case "ai-classify": aiClassify(r,id,reply); break;
+                case "ui-state": dialogOpen=r.optBoolean("dialog",false); break;
                 default: done(reply,id,400,"{}");
             }
         }catch(Exception ignored){}
@@ -201,6 +202,8 @@ final class TakhtiCloudBridge {
     }
     void endConsent(int status){if(consentReply!=null)done(consentReply,consentId,status,"{}");consentInProgress=false;consentReply=null;consentId=null;}
     void clear(){generation++;ownerToken=workspaceToken=ownerAccount=null;calendarGranted=false;if(credentialCancellation!=null)credentialCancellation.cancel();credentialCancellation=null;loginInProgress=false;endConsent(401);}
+    boolean hasDialog(){return dialogOpen;}
+    void clearDialog(){dialogOpen=false;}
     void dispose(){clear();io.shutdownNow();}
     private void background(Runnable task,JavaScriptReplyProxy reply,String id){try{io.execute(task);}catch(RejectedExecutionException e){done(reply,id,429,"{}");}}
     private Reply session(String idToken,String access)throws Exception{
