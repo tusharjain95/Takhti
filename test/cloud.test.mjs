@@ -54,3 +54,14 @@ test('a returning device refreshes with an owner access token instead of prompti
  assert.equal(await verifyOwnerAccessToken('access-token-fixture-value',{...args,scopes:['https://www.googleapis.com/auth/gmail.readonly']}),null);
  assert.equal(await verifyOwnerAccessToken('access-token-fixture-value',{...args,fetchImpl:async()=>({ok:true,json:async()=>({...info,exp:'1'})})}),null);
 });
+test('a phone-issued token is accepted when azp names our Android client',async()=>{
+ const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});const jwk={...publicKey.export({format:'jwk'}),kid:'phone-fixture',use:'sig'};
+ const now=Date.now()+1_000_000_000;const claims={iss:'accounts.google.com',aud:'takhti-web',sub:'fixture',email:'owner@example.test',email_verified:true,iat:Math.floor(now/1000),exp:Math.floor(now/1000)+100};
+ const issue=over=>{const head=Buffer.from(JSON.stringify({alg:'RS256',kid:jwk.kid})).toString('base64url'),data=Buffer.from(JSON.stringify({...claims,...over})).toString('base64url'),body=`${head}.${data}`;return `${body}.${sign('RSA-SHA256',Buffer.from(body),privateKey).toString('base64url')}`;};
+ const options={clientId:'takhti-web',androidClientId:'takhti-android',ownerEmail:'owner@example.test',clock:()=>now,fetchImpl:async()=>Response.json({keys:[jwk]})};
+ assert.equal(await verifyOwner(issue({azp:'takhti-android'}),options),'fixture');
+ assert.equal(await verifyOwner(issue({azp:'takhti-web'}),options),'fixture');
+ assert.equal(await verifyOwner(issue({azp:'someone-else'}),options),null);
+ assert.equal(await verifyOwner(issue({azp:'takhti-android',aud:'other'}),options),null);
+ assert.equal(await verifyOwner(issue({azp:'takhti-android'}),{...options,androidClientId:undefined}),null);
+});
