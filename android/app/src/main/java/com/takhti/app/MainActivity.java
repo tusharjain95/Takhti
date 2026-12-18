@@ -117,5 +117,13 @@ public final class MainActivity extends Activity {
             pendingFiles=null;
         }
     }
+    @Override public void onBackPressed() {
+        if (cloud != null && cloud.hasDialog() && notebook != null) {
+            cloud.clearDialog();
+            notebook.evaluateJavascript("(function(){const d=[...document.querySelectorAll('dialog[open]')].pop();if(d){d.close();return true;}return false;})()", null);
+            return;
+        }
+        super.onBackPressed();
+    }
     @Override public void onDestroy() { if(cloud!=null)cloud.dispose(); if (notebook != null) notebook.destroy(); super.onDestroy(); }
 }
