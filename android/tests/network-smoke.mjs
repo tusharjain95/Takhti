@@ -14,7 +14,10 @@ try{
    if(msg.command==='share-file'){window.testEvents.push({command:'share-file-size',size:(msg.base64||'').length});out={ok:true};}
    if(msg.command==='ai-classify')out={mode:'classified',result:{kind:'breadcrumb',title:'Pick up here',dueDate:'',unclear:false}};
    if(msg.url==='/api/features')out={googleClientId:'test.apps.googleusercontent.com',aiAvailable:true};
-   if(msg.url?.startsWith('https://www.googleapis.com/drive/v3/files?'))out={files:[]};
+   if(msg.url?.includes('takhti-calendar-v1.json'))out=window.__calendarReady?{files:[{id:'cal-pointer'}]}:{files:[]};
+   else if(msg.url?.includes('/drive/v3/files/cal-pointer'))out={calendarId:'takhti-cal@group.calendar.google.com'};
+   else if(msg.url?.startsWith('https://www.googleapis.com/drive/v3/files?'))out={files:[]};
+   if(msg.url?.includes('/calendar/v3/calendars/')&&msg.method==='POST')out={id:'event-1'};
    if(msg.url?.includes('/upload/drive/v3/files'))out={id:'test-revision'};
    if(msg.url?.includes('/calendar/v3/calendars/')&&msg.url.includes('maxResults=1'))out={items:[]};
    if(msg.url==='/api/classify')out={mode:'classified',result:{kind:'breadcrumb',title:'Pick up here',dueDate:'',unclear:false}};
@@ -54,6 +57,27 @@ try{
  assert(filesSeen.includes('attach'));assert(filesSeen.includes('open-attachment'));assert(filesSeen.includes('share-file'));
  const pdfSize=await p.evaluate(()=>{const s=window.testEvents.filter(x=>x.command==='share-file-size');return s.length?s[s.length-1].size:0;});
  assert(pdfSize>5000,'the exported PDF should carry real bytes');
+ // reminder times, then a breadcrumb converted to a dated task must reach the calendar
+ await p.locator('#entry-dialog').evaluate(d=>d.close());
+ await p.evaluate(()=>{document.getElementById('takhti-settings').open=true;window.__calendarReady=true;});
+ await p.getByRole('button',{name:'Sync now'}).click();
+ await p.waitForTimeout(900);
+ await p.getByLabel('Date-only task start').fill('10:30');
+ await p.getByLabel('Minutes before').fill('10');
+ await p.getByRole('button',{name:'Save reminder times'}).click();
+ await p.waitForTimeout(300);
+ const beforeConvert=await p.evaluate(()=>document.querySelectorAll('#records .entry').length);
+ await p.getByRole('button',{name:'Pick up here breadcrumb'}).click();
+ await p.waitForTimeout(200);
+ await p.getByRole('button',{name:'Make it a task'}).click();
+ await p.locator('#convert-date').fill('2026-12-24');
+ await p.getByRole('button',{name:'Save as task'}).click();
+ await p.waitForTimeout(900);
+ const converted=await p.evaluate(()=>[...document.querySelectorAll('#records .entry')].map(e=>e.textContent));
+ assert.equal(converted.length,beforeConvert,'conversion must not leave a duplicate');
+ assert(converted.some(t=>t.includes('task')&&t.includes('due 2026-12-24')),'the converted item is a dated task');
+ const scheduled=await p.evaluate(()=>window.testEvents.filter(x=>x.command==='request'&&String(x.url).includes('/calendar/v3/calendars/')&&x.method==='POST').length);
+ assert(scheduled>=1,'a converted dated task reaches the Takhti calendar');
  if(process.env.TAKHTI_PREVIEW){await p.locator('#takhti-settings').scrollIntoViewIfNeeded();await p.screenshot({path:process.env.TAKHTI_PREVIEW});}
  console.log('Packaged Android web assets: native sign-in, Drive revision upload and auto-sort wired; test used simulated native replies, no Google account or Gemini request.');
 }catch(e){console.log('page errors:',errs.slice(0,5));console.log(await p.evaluate(()=>({events:window.testEvents,status:document.getElementById("status")?.textContent,cloud:document.getElementById("cloud-status")?.textContent,entries:document.getElementById("records")?.textContent})));throw e;}finally{await b.close();}
