@@ -64,3 +64,24 @@ export async function aiClassify({ink}){
   return {mode:'unavailable'};
  }catch{return {mode:'unavailable'};}
 }
+export async function fileAttach(){
+ try{
+  const r=await invoke('attach',{},180000);
+  if(r.status!==200)return {files:[]};
+  return JSON.parse(r.body||'{}');
+ }catch{return {files:[]};}
+}
+export async function fileOpen({driveId,name,mime}){
+ try{
+  const r=await invoke('open-attachment',{driveId:String(driveId||''),name:String(name||'file'),mime:String(mime||'application/octet-stream')},60000);
+  const o=JSON.parse(r.body||'{}');
+  return {ok:!!o.ok,message:o.message||''};
+ }catch{return {ok:false,message:'That file could not be opened.'};}
+}
+export async function fileShare({name,mime,base64}){
+ try{
+  const r=await invoke('share-file',{name:String(name||'file'),mime:String(mime||'application/octet-stream'),base64:String(base64||'')},120000);
+  const o=JSON.parse(r.body||'{}');
+  return {ok:!!o.ok,message:o.message||''};
+ }catch{return {ok:false,message:'The file could not be shared.'};}
+}
