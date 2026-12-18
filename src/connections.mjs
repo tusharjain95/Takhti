@@ -61,7 +61,7 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
    const back=await google.restore();
    if(back.linked){driveLinked=true;canSchedule=back.calendar;update();await flush({pull:true});if(!$('status').classList.contains('warning'))notify('Reconnected to Google Drive.');}
   }
-  $('connect-drive').onclick=()=>grant(false);$('connect-calendar').onclick=()=>grant(true);$('sync-drive').onclick=()=>flush({pull:true});
+  $('connect-drive').onclick=()=>grant(true);$('connect-calendar').onclick=()=>grant(true);$('sync-drive').onclick=()=>flush({pull:true});
   $('auto-vision').addEventListener('change',cancelVision);
   $('cloud-logout').onclick=()=>{cancelVision();google.clear();driveLinked=canSchedule=safeToMakeCalendar=false;notify('Disconnected for this tab. Local captures are retained.');update();};
   $('make-calendar').onclick=async()=>{
@@ -82,7 +82,8 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
  function local(){return {saved:r=>recordRevision(r),idle:()=>{},visionEnabled:()=>false};}
  return {saved(r,{edited=false}={}){
   recordRevision(r);if(driveLinked)void flush();
-  if(edited||r.kind!=='task'||!r.due||!canSchedule||!cache.calendarId||!google?.accessToken)return;
+  if(edited||r.kind!=='task'||!r.due)return;
+  if(!canSchedule||!cache.calendarId||!google?.accessToken){notify('Task saved. Connect Calendar so dated tasks reach your calendar.');const cc=$('connect-calendar');if(cc)cc.hidden=false;return;}
   const chosen=r.taskTime||state.timing.taskTime, lead=state.timing.lead;
   if(!chosen||lead===''){notify('Task saved. Set the time and reminder first to schedule future captures.');return;}
   void (async()=>{
