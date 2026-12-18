@@ -18,3 +18,22 @@ export async function verifyOwner(token,{clientId,ownerEmail,clock=Date.now,fetc
     return body.sub;
   }catch{return null;}
 }
+
+// Accept a Google OAuth access token for the same owner and client, so a returning
+// device can refresh access without showing a sign-in prompt again.
+export async function verifyOwnerAccessToken(token,{clientId,ownerEmail,scopes=[],clock=Date.now,fetchImpl=fetch}={}) {
+  if(!clientId||!ownerEmail||typeof token!=='string'||token.length<20||token.length>4096)return null;
+  try{
+    const r=await fetchImpl(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`,{signal:AbortSignal.timeout(4000)});
+    if(!r.ok)return null;
+    const info=await r.json();
+    const now=Math.trunc(clock()/1000);
+    const audience=info.azp||info.aud;
+    if(audience!==clientId||typeof info.sub!=='string'||!info.sub||info.email_verified!=='true'&&info.email_verified!==true)return null;
+    if(String(info.email||'').toLowerCase()!==ownerEmail.toLowerCase())return null;
+    if(Number.isFinite(Number(info.exp))&&Number(info.exp)<=now)return null;
+    const granted=String(info.scope||'').split(/\s+/);
+    for(const scope of scopes)if(!granted.includes(scope))return null;
+    return info.sub;
+  }catch{return null;}
+}
