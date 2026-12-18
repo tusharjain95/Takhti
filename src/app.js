@@ -43,7 +43,13 @@ $('undo').addEventListener('click',()=>{draftEpoch++;state.draft.pop();persist()
 function focusMode(on){document.body.classList.toggle('focus-mode',on);$('focus').setAttribute('aria-pressed',String(on));$('focus').textContent=on?'Exit focus':'Focus';}
 $('focus').addEventListener('click',()=>focusMode(!document.body.classList.contains('focus-mode')));
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!captureDialog.open&&!detail.open)focusMode(false);});
-function openCapture(kind){form.reset();if(kind){const radio=[...form.querySelectorAll('input[name=kind]')].find(r=>r.value===kind);if(radio)radio.checked=true;}$('due-row').hidden=(new FormData(form).get('kind')||'note')!=='task';cancelVision();captureDialog.showModal();}
+const sheets=[captureDialog,detail];
+function syncSheets(){try{window.TakhtiNative?.postMessage(JSON.stringify({id:'ui-'+Date.now(),command:'ui-state',dialog:sheets.some(d=>d.open)}));}catch{}}
+for(const sheet of sheets){
+ sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close();});
+ sheet.addEventListener('close',syncSheets);
+}
+function openCapture(kind){form.reset();if(kind){const radio=[...form.querySelectorAll('input[name=kind]')].find(r=>r.value===kind);if(radio)radio.checked=true;}$('due-row').hidden=(new FormData(form).get('kind')||'note')!=='task';cancelVision();captureDialog.showModal();syncSheets();}
 $('save').addEventListener('click',()=>openCapture());
 $('cancel').addEventListener('click',()=>captureDialog.close());
 form.addEventListener('change',()=>{$('due-row').hidden=new FormData(form).get('kind')!=='task';});
@@ -69,7 +75,7 @@ $('photo-input').addEventListener('change',async e=>{
  }catch{message('That photo could not be added.',true);}
 });
 function title(r){return r.title||(r.photo?`Photo ${r.kind}`:`Handwritten ${r.kind}`);}
-function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
+function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();syncSheets();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
 new ResizeObserver(()=>{if(detail.open&&selected){const r=state.records.find(r=>r.id===selected);if(r?.strokes.length)draw($('detail-ink'),r.strokes);}}).observe($('detail-ink'));
 $('detail-close').addEventListener('click',()=>detail.close());
 $('detail-delete').addEventListener('click',async()=>{const r=state.records.find(r=>r.id===selected);if(!r||!writable)return;detail.close();if(cloud?.remove)await cloud.remove(r.id);else{state.records=state.records.filter(x=>x.id!==r.id);persist();render();message('Deleted from this device.');}});
