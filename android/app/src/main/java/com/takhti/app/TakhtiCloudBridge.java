@@ -45,6 +45,7 @@ final class TakhtiCloudBridge {
     static final String PREFS="takhti-session", ACCOUNT="account";
     static final String AI_PREFS="takhti-ai", AI_KEY="gemini";
     static final String GEMINI_URL="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+    static final String GEMINI_MODELS="https://generativelanguage.googleapis.com/v1beta/models";
     SharedPreferences store, aiStore;
     final Activity device;
     final ThreadPoolExecutor io=new ThreadPoolExecutor(2,3,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(24));
@@ -233,14 +234,33 @@ final class TakhtiCloudBridge {
         }catch(Exception e){return null;}
     }
     private String aiKey(){try{if(aiStore==null)aiStore=openAiStore();return aiStore==null?null:aiStore.getString(AI_KEY,null);}catch(Exception e){return null;}}
-    private void aiKeySave(String key,String id,JavaScriptReplyProxy reply){
-        if(key==null||!key.matches("AIza[0-9A-Za-z_-]{20,60}")){done(reply,id,400,"{}");return;}
+    private static boolean validKeyShape(String k){
+        if(k==null||k.length()<20||k.length()>200)return false;
+        for(int i=0;i<k.length();i++){char c=k.charAt(i);if(c<33||c>126)return false;}
+        return true;
+    }
+    private static String apiMessage(String body){
         try{
-            if(aiStore==null)aiStore=openAiStore();
-            if(aiStore==null){done(reply,id,503,"{}");return;}
-            aiStore.edit().putString(AI_KEY,key).apply();
-            done(reply,id,200,"{}");
-        }catch(Exception e){done(reply,id,503,"{}");}
+            JSONObject o=new JSONObject(body==null?"{}":body);
+            JSONObject err=o.optJSONObject("error");
+            String message=err==null?null:err.optString("message","");
+            if(message!=null&&!message.isEmpty())return message.length()>180?message.substring(0,180):message;
+        }catch(Exception ignored){}
+        return "Google rejected this key.";
+    }
+    private void aiKeySave(String key,String id,JavaScriptReplyProxy reply){
+        final String candidate=key==null?"":key.trim();
+        if(!validKeyShape(candidate)){done(reply,id,400,"{\"error\":\"Paste the whole key from AI Studio.\"}");return;}
+        background(()->{
+            try{
+                Reply check=call(URI.create(GEMINI_MODELS),"GET",null,"","application/json",candidate);
+                if(check.status!=200){done(reply,id,400,"{\"error\":"+JSONObject.quote(apiMessage(check.body))+"}");return;}
+                if(aiStore==null)aiStore=openAiStore();
+                if(aiStore==null){done(reply,id,503,"{\"error\":\"This device could not store the key.\"}");return;}
+                aiStore.edit().putString(AI_KEY,candidate).apply();
+                done(reply,id,200,"{}");
+            }catch(Exception e){done(reply,id,503,"{\"error\":\"Google could not be reached to check this key.\"}");}
+        },reply,id);
     }
     private void aiKeyClear(){try{if(aiStore==null)aiStore=openAiStore();if(aiStore!=null)aiStore.edit().remove(AI_KEY).apply();}catch(Exception ignored){}}
     private static String aiPrompt(String today){
@@ -271,6 +291,7 @@ final class TakhtiCloudBridge {
                     .put("generationConfig",new JSONObject().put("temperature",0).put("maxOutputTokens",280).put("responseMimeType","application/json").put("responseJsonSchema",aiSchema()));
                 Reply out=call(URI.create(GEMINI_URL),"POST",null,body.toString(),"application/json",key);
                 if(out.status==429){done(reply,id,429,"{\"mode\":\"rate-limited\"}");return;}
+                if(out.status==400||out.status==403){done(reply,id,403,"{\"mode\":\"key-rejected\",\"message\":"+JSONObject.quote(apiMessage(out.body))+"}");return;}
                 if(out.status<200||out.status>=300){done(reply,id,503,"{\"mode\":\"unavailable\"}");return;}
                 JSONObject parsed=new JSONObject(out.body);
                 org.json.JSONArray candidates=parsed.optJSONArray("candidates");
