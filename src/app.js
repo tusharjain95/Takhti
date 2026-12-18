@@ -65,7 +65,7 @@ $('photo-input').addEventListener('change',async e=>{
   if(!status.classList.contains('warning'))message('Photo added to the Inbox. Sorting it now…');
   const sorted=await cloud?.sortPhoto?.(saved);
   if(sorted)render();
-  if(!sorted&&!status.classList.contains('warning'))message('Photo saved in the Inbox. Sort it by hand if you like.');
+  if(!sorted&&!status.classList.contains('warning'))message(cloud?.aiOffMessage?.()||'Photo saved in the Inbox. Sort it by hand if you like.');
  }catch{message('That photo could not be added.',true);}
 });
 function title(r){return r.title||(r.photo?`Photo ${r.kind}`:`Handwritten ${r.kind}`);}
