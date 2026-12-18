@@ -182,7 +182,7 @@ function convertTo(kind,due=''){
  }else{
   r.due='';r.taskTime='';
  }
- persist();cloud?.saved(r);render();open(r);
+ persist();cloud?.saved(r);void cloud?.syncReminder?.(r);render();open(r);
  message(kind==='task'?'Breadcrumb is now a task.':'Breadcrumb is now a note.');
 }
 function undoConvert(){
@@ -290,6 +290,7 @@ if('serviceWorker' in navigator&&!standaloneAndroid){
  }).catch(()=>{if(!status.classList.contains('warning'))message('Offline app setup unavailable in this browser.');});
  $('update').addEventListener('click',async()=>{const reg=await navigator.serviceWorker.getRegistration();if(reg?.waiting){reloading=true;reg.waiting.postMessage({type:'SKIP_WAITING'});}else location.reload();});
 }
+window.takhtiOpenRecord=id=>{const record=state.records.find(r=>r.id===id);if(record)open(record);};
 updateInk();render();awakeLabel();void keepAwake();
 state.timing??={digestTime:'',taskTime:'',lead:''};
 const timingForm=$('timing-form');
@@ -303,6 +304,7 @@ function morning(){
 }
 timingForm.addEventListener('submit',async e=>{e.preventDefault();if(!timingForm.reportValidity()||!writable)return;const data=new FormData(timingForm);
  state.timing={digestTime:data.get('digestTime'),taskTime:data.get('taskTime'),lead:data.get('lead')};$('cloud-status').textContent='Saving reminder times…';
+ if(state.timing.taskTime||state.timing.lead!=='')void cloud?.askAlerts?.();
  const ok=await persist();$('cloud-status').textContent=ok?'Reminder times saved on this device.':'Reminder times could not be saved on this device.';
 });
 window.addEventListener('focus',morning);document.addEventListener('visibilitychange',morning);setInterval(morning,60_000);morning();
