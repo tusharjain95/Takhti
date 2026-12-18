@@ -16,7 +16,7 @@ try{
   }};
  });
  await p.goto(o+'/');
- await p.waitForFunction(()=>document.getElementById('cloud-status').textContent.includes('Reconnected to Google Drive'),{timeout:12000});await p.getByText('Settings',{exact:true}).click();await p.getByRole('button',{name:'Continue with Google'}).click();await p.getByRole('button',{name:'Connect Drive'}).click();await p.getByText('Saved to your Takhti folder in Drive.').waitFor();
+ await p.waitForFunction(()=>document.getElementById('cloud-status').textContent.includes('Reconnected to Google Drive'),{timeout:12000});await p.getByText('Settings',{exact:true}).click();await p.getByRole('button',{name:'Continue with Google'}).click();await p.getByRole('button',{name:'Connect Google'}).click();await p.getByText('Saved to your Takhti folder in Drive.').waitFor();
  await p.locator('#caption').fill('Smoke test local draft');await p.getByRole('button',{name:'Save capture'}).click();await p.getByRole('radio',{name:'Note',exact:true}).check();await p.getByRole('button',{name:'Save to notebook'}).click();
  await p.waitForFunction(()=>window.testEvents.some(x=>x.url?.includes('/upload/drive/v3/files')&&x.method==='POST'));
  await p.getByLabel('Auto-sort new ink for this session').check();await p.locator('#ink').scrollIntoViewIfNeeded();const pos=await p.locator('#ink').boundingBox();await p.mouse.move(pos.x+35,pos.y+35);await p.mouse.down();await p.mouse.move(pos.x+100,pos.y+65,{steps:5});await p.mouse.up();
