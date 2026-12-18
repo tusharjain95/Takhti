@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
+import android.net.Uri;
 import android.os.CancellationSignal;
 import androidx.credentials.Credential;
 import androidx.credentials.CredentialManager;
@@ -39,9 +40,11 @@ import javax.net.ssl.HttpsURLConnection;
 /** Never transfers Google credentials to the WebView or grants open network access. */
 final class TakhtiCloudBridge {
     static final int CONSENT_REQUEST = 816;
+    static final int ATTACH_REQUEST = 818;
+    static final long MAX_FILE = 20L*1024*1024;
     static final String DRIVE="https://www.googleapis.com/auth/drive.appdata";
     static final String CALENDAR="https://www.googleapis.com/auth/calendar.app.created";
-    static final int MAX_BODY=1_100_000, MAX_RESPONSE=1_300_000;
+    static final int MAX_BODY=6_000_000, MAX_RESPONSE=6_000_000;
     static final String PREFS="takhti-session", ACCOUNT="account";
     static final String AI_PREFS="takhti-ai", AI_KEY="gemini";
     static final String GEMINI_URL="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
@@ -52,8 +55,8 @@ final class TakhtiCloudBridge {
     volatile String ownerToken, workspaceToken, ownerAccount, webClientId;
     volatile boolean calendarGranted, dialogOpen;
     volatile int generation;
-    JavaScriptReplyProxy consentReply;
-    String consentId;
+    JavaScriptReplyProxy consentReply, attachReply;
+    String consentId, attachId;
     boolean consentInProgress, consentCalendar, loginInProgress;
     CancellationSignal credentialCancellation;
     TakhtiCloudBridge(Activity device){this.device=device;store=openStore();}
@@ -83,6 +86,9 @@ final class TakhtiCloudBridge {
                 case "ai-key-clear": aiKeyClear(); done(reply,id,200,"{}"); break;
                 case "ai-classify": aiClassify(r,id,reply); break;
                 case "ui-state": dialogOpen=r.optBoolean("dialog",false); break;
+                case "attach": attach(id,reply); break;
+                case "open-attachment": openAttachment(r,id,reply); break;
+                case "share-file": shareFile(r,id,reply); break;
                 default: done(reply,id,400,"{}");
             }
         }catch(Exception ignored){}
@@ -227,6 +233,180 @@ final class TakhtiCloudBridge {
             if(status<200||status>=300||status==204)return new Reply(status,"{}");
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>MAX_RESPONSE)throw new IOException("Response too large");out.write(b,0,n);}return new Reply(status,out.toString("UTF-8"));
+            }
+        }finally{c.disconnect();}
+    }
+    void attach(String id,JavaScriptReplyProxy reply){
+        if(attachReply!=null){done(reply,id,409,"{}");return;}
+        if(workspaceToken==null||ownerAccount==null){done(reply,id,401,"{}");return;}
+        attachReply=reply;attachId=id;
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+        try{device.startActivityForResult(pick,ATTACH_REQUEST);}
+        catch(Exception e){endAttach(503,"{\"files\":[]}");}
+    }
+    void onAttachResult(int resultCode,Intent data){
+        if(attachReply==null)return;
+        if(resultCode!=Activity.RESULT_OK||data==null){endAttach(200,"{\"files\":[]}");return;}
+        List<android.net.Uri> uris=new ArrayList<>();
+        if(data.getClipData()!=null){
+            int count=data.getClipData().getItemCount();
+            for(int i=0;i<count&&i<10;i++)uris.add(data.getClipData().getItemAt(i).getUri());
+        }else if(data.getData()!=null)uris.add(data.getData());
+        final List<android.net.Uri> picked=uris;
+        final String token=workspaceToken;
+        if(picked.isEmpty()){endAttach(200,"{\"files\":[]}");return;}
+        background(()->{
+            org.json.JSONArray files=new org.json.JSONArray();
+            for(android.net.Uri uri:picked){
+                try{
+                    byte[] bytes=readAll(uri);
+                    if(bytes==null||bytes.length==0||bytes.length>MAX_FILE)continue;
+                    String name=displayName(uri);
+                    String mime=String.valueOf(device.getContentResolver().getType(uri));
+                    if(mime==null||mime.isEmpty()||"null".equals(mime))mime="application/octet-stream";
+                    String driveId=uploadBytes(token,name,mime,bytes);
+                    if(driveId!=null)files.put(new JSONObject().put("name",name).put("mime",mime).put("size",bytes.length).put("driveId",driveId));
+                }catch(Exception ignored){}
+            }
+            try{endAttach(200,new JSONObject().put("files",files).toString());}catch(Exception e){endAttach(200,"{\"files\":[]}");}
+        },attachReply,attachId);
+    }
+    private void endAttach(int status,String body){
+        JavaScriptReplyProxy reply=attachReply;String id=attachId;
+        attachReply=null;attachId=null;
+        if(reply!=null&&id!=null)done(reply,id,status,body);
+    }
+    void openAttachment(JSONObject r,String id,JavaScriptReplyProxy reply){
+        final String driveId=r.optString("driveId",""),name=r.optString("name","file"),mime=r.optString("mime","application/octet-stream");
+        if(driveId.isEmpty()){done(reply,id,400,"{\"ok\":false,\"message\":\"This file is not in Drive.\"}");return;}
+        if(workspaceToken==null){done(reply,id,401,"{\"ok\":false,\"message\":\"Connect Google Drive first.\"}");return;}
+        background(()->{
+            try{
+                byte[] bytes=downloadBytes(driveId);
+                if(bytes==null||bytes.length==0){done(reply,id,503,"{\"ok\":false,\"message\":\"That file could not be downloaded.\"}");return;}
+                Uri uri=writeCache("attachments",name,bytes);
+                Intent view=new Intent(Intent.ACTION_VIEW);
+                view.setDataAndType(uri,mime);
+                view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                device.startActivity(view);
+                done(reply,id,200,"{\"ok\":true}");
+            }catch(android.content.ActivityNotFoundException e){
+                done(reply,id,200,"{\"ok\":false,\"message\":\"No app on this phone can open this file.\"}");
+            }catch(Exception e){
+                done(reply,id,503,"{\"ok\":false,\"message\":\"That file could not be opened.\"}");
+            }
+        },reply,id);
+    }
+    void shareFile(JSONObject r,String id,JavaScriptReplyProxy reply){
+        final String name=r.optString("name","file"),mime=r.optString("mime","application/octet-stream"),encoded=r.optString("base64","");
+        if(encoded.length()<20||encoded.length()>40_000_000){done(reply,id,400,"{\"ok\":false,\"message\":\"The file was too large to share.\"}");return;}
+        background(()->{
+            try{
+                byte[] bytes=android.util.Base64.decode(encoded,android.util.Base64.DEFAULT);
+                Uri uri=writeCache("exports",name,bytes);
+                Intent send=new Intent(Intent.ACTION_SEND);
+                send.setType(mime);
+                send.putExtra(Intent.EXTRA_STREAM,uri);
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                device.startActivity(Intent.createChooser(send,"Share"));
+                done(reply,id,200,"{\"ok\":true}");
+            }catch(Exception e){
+                done(reply,id,503,"{\"ok\":false,\"message\":\"The file could not be shared.\"}");
+            }
+        },reply,id);
+    }
+    private Uri writeCache(String folder,String name,byte[] bytes)throws Exception{
+        java.io.File dir=new java.io.File(device.getCacheDir(),folder);
+        if(!dir.exists()&&!dir.mkdirs())throw new java.io.IOException("no cache");
+        java.io.File out=new java.io.File(dir,safeName(name));
+        try(java.io.FileOutputStream stream=new java.io.FileOutputStream(out)){stream.write(bytes);}
+        return androidx.core.content.FileProvider.getUriForFile(device,device.getPackageName()+".files",out);
+    }
+    private static String safeName(String name){
+        String base=name==null?"file":name.replaceAll("[^A-Za-z0-9._-]","_");
+        if(base.length()>120)base=base.substring(base.length()-120);
+        return base.isEmpty()?"file":base;
+    }
+    private byte[] readAll(Uri uri)throws IOException{
+        try(InputStream in=device.getContentResolver().openInputStream(uri)){
+            if(in==null)return null;
+            return readAll(in);
+        }
+    }
+    private byte[] readAll(InputStream in)throws IOException{
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        byte[] buffer=new byte[8192];
+        int read,total=0;
+        while((read=in.read(buffer))!=-1){
+            total+=read;
+            if(total>MAX_FILE)return null;
+            out.write(buffer,0,read);
+        }
+        return out.toByteArray();
+    }
+    private String displayName(Uri uri){
+        try(android.database.Cursor cursor=device.getContentResolver().query(uri,null,null,null,null)){
+            if(cursor!=null&&cursor.moveToFirst()){
+                int index=cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if(index>=0){
+                    String value=cursor.getString(index);
+                    if(value!=null&&!value.isEmpty())return value;
+                }
+            }
+        }catch(Exception ignored){}
+        String last=uri.getLastPathSegment();
+        return last==null||last.isEmpty()?"file":last;
+    }
+    private byte[] downloadBytes(String driveId)throws Exception{
+        String url="https://www.googleapis.com/drive/v3/files/"+Uri.encode(driveId)+"?alt=media";
+        if(NativeRoute.check(url,"GET")==null)return null;
+        HttpsURLConnection c=(HttpsURLConnection)URI.create(url).toURL().openConnection();
+        try{
+            c.setConnectTimeout(7000);c.setReadTimeout(20000);c.setUseCaches(false);
+            c.setRequestProperty("Authorization","Bearer "+workspaceToken);
+            int status=c.getResponseCode();
+            if(status!=200)return null;
+            try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] buffer=new byte[16384];
+                int read;
+                while((read=in.read(buffer))!=-1){
+                    out.write(buffer,0,read);
+                    if(out.size()>MAX_FILE*2)return null;
+                }
+                return out.toByteArray();
+            }
+        }finally{c.disconnect();}
+    }
+    private String uploadBytes(String token,String name,String mime,byte[] data)throws Exception{
+        String boundary="takhti-"+java.util.UUID.randomUUID();
+        String url="https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id";
+        if(NativeRoute.check(url,"POST")==null)return null;
+        JSONObject meta=new JSONObject()
+            .put("name",name)
+            .put("parents",new org.json.JSONArray().put("appDataFolder"))
+            .put("mimeType",mime)
+            .put("appProperties",new JSONObject().put("takhtiAttachment","1"));
+        ByteArrayOutputStream body=new ByteArrayOutputStream();
+        body.write(("--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta.toString()+"\r\n--"+boundary+"\r\nContent-Type: "+mime+"\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        body.write(data);
+        body.write(("\r\n--"+boundary+"--").getBytes(StandardCharsets.UTF_8));
+        byte[] bytes=body.toByteArray();
+        HttpsURLConnection c=(HttpsURLConnection)URI.create(url).toURL().openConnection();
+        try{
+            c.setConnectTimeout(7000);c.setReadTimeout(30000);c.setUseCaches(false);
+            c.setRequestMethod("POST");c.setDoOutput(true);c.setFixedLengthStreamingMode(bytes.length);
+            c.setRequestProperty("Authorization","Bearer "+token);
+            c.setRequestProperty("Content-Type","multipart/related; boundary="+boundary);
+            try(java.io.OutputStream out=c.getOutputStream()){out.write(bytes);}
+            int status=c.getResponseCode();
+            if(status<200||status>=300)return null;
+            try(InputStream in=c.getInputStream()){
+                String text=new String(readAll(in),StandardCharsets.UTF_8);
+                String saved=new JSONObject(text).optString("id","");
+                return saved.isEmpty()?null:saved;
             }
         }finally{c.disconnect();}
     }
