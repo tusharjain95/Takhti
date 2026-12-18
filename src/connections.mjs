@@ -4,7 +4,7 @@ const ai=nativeAi;
 import {downloadRevisions,uploadRevision,mergeRevisions,createCalendar,getCalendarPointer,setCalendarPointer,schedule,makeCalendarEvent,probeDrive,probeCalendar} from './google-records.mjs';
 import {presentInk,makeVisionGate} from './vision-client.mjs';
 const $=x=>document.getElementById(x);
-export async function connectNotebook({state,persist,render,autoSave,cancelVision}){
+export async function connectNotebook({state,persist,render,autoSave,cancelVision,onStatus}){
  state.cloud??={revisions:{},outbox:[],calendarId:'',unsavedCalendarId:''};
  const cache=state.cloud;
  const notify=text=>{$('cloud-status').textContent=text;};
@@ -28,6 +28,18 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   if(aiNote)aiNote.hidden=aiKey;
   update();
  }
+ function summary(){
+  const parts=[driveOk?'Synced to your Takhti Drive folder.':'Saved on this device. Sync is off.'];
+  if(visionEnabled())parts.push('Auto-sort is on.');
+  else if(ai&&!aiKey)parts.push('Auto-sort needs your Gemini key.');
+  else parts.push('Auto-sort is off.');
+  return parts.join(' ');
+ }
+ function publishStatus(text){
+  if(!text||typeof onStatus!=='function')return;
+  if($('status')?.classList.contains('warning'))return;
+  onStatus(text);
+ }
  function setRow(id,on,hint){
   const value=$(id+'-value'),hintEl=$(id+'-hint'),row=$(id);
   if(value){value.textContent=on?'Connected':'Not connected';value.dataset.state=on?'on':'off';}
@@ -38,8 +50,13 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   const panel=$('cloud-state');if(!panel)return;
   panel.hidden=false;
   const signed=!!google?.idToken;
-  setRow('state-drive',driveOk,signed?(driveOk?'':'Drive is not connected. Tap Connect Google and allow Drive access.'):'Sign in with Google, then connect Drive to sync between devices.');
-  setRow('state-calendar',calendarOk,signed?(calendarOk?'':(canSchedule?'Calendar access is allowed, but the Takhti calendar is not reachable yet. Tap to finish setup.':'Calendar is not connected. Tap Connect Google and allow Calendar access.')):'Sign in with Google, then connect Calendar for reminders.');
+  setRow('state-drive',driveOk,signed?(driveOk?'':'Drive is not connected. Takhti only ever sees its own hidden app folder.'):'Sign in with Google to sync between devices.');
+  setRow('state-calendar',calendarOk,signed?(calendarOk?'':(canSchedule?'Calendar access is allowed, but the Takhti calendar is not set up yet.':'Calendar is not connected. Dated tasks and reminders need it.')):'Sign in with Google to add reminders.');
+  const driveAction=$('state-drive-action'),calendarAction=$('state-calendar-action');
+  if(driveAction){driveAction.hidden=!signed||driveOk;driveAction.textContent='Connect Drive';}
+  if(calendarAction){calendarAction.hidden=!signed||calendarOk;calendarAction.textContent=(canSchedule&&driveOk&&!cache.calendarId)?'Create Takhti calendar':'Connect Calendar';}
+  const login=$('google-login');if(login)login.hidden=signed;
+  publishStatus(summary());
  }
  async function refreshState(){
   const token=google?.accessToken;
@@ -55,7 +72,7 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
  function update(){
   $('cloud-buttons').hidden=!google?.idToken;
   $('sync-drive').disabled=!driveLinked||busy;
-  $('make-calendar').hidden=!canSchedule||!safeToMakeCalendar||!!cache.calendarId;
+  $('make-calendar').hidden=true;
   const available=ai?aiKey:!!(config?.aiAvailable&&google?.idToken);
   $('vision-settings').hidden=!available&&!ai;
   const box=$('auto-vision');
@@ -93,16 +110,21 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   }catch(e){safeToMakeCalendar=false;notify(e.status===401?'Reconnect Google to sync. Your captures are still here.':'Drive sync paused. Your captures are still here.');}
   finally{busy=false;update();refreshSoon();}
  }
- async function grant(calendar){
+ async function grant(calendar,target){
   try{
    await google.requestData({calendar});driveLinked=true;canSchedule=calendar||canSchedule;safeToMakeCalendar=false;update();await flush({pull:true});
-  }catch{notify('Google access was not granted. Your notebook still works on this device.');}
+  }catch{
+   const hint=target?$(target+'-hint'):null;
+   if(hint){hint.textContent='Google did not grant access. Tap the button again and allow it.';hint.hidden=false;}
+   notify('Google access was not granted. Your notebook still works on this device.');
+  }
   finally{refreshSoon();}
  }
  async function sortRecord(record){
   if(!record?.photo||!visionEnabled())return false;
   let result;
   try{result=await gate({ink:record.photo,idToken:google?.idToken,current:()=>true});}catch{return false;}
+  if(result.mode==='key-rejected'){notify(result.message||'Google rejected your Gemini key. Paste a new one in Settings.');return false;}
   if(result.mode!=='classified'||!result.result)return false;
   const r=result.result;
   record.kind=r.kind;record.title=String(r.title||'').slice(0,240);
@@ -119,23 +141,18 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
  paintAi();
  keyForm?.addEventListener('submit',async e=>{
   e.preventDefault();const input=$('ai-key');const value=(input?.value||'').trim();
-  if(!/^AIza[0-9A-Za-z_-]{20,60}$/.test(value)){if(keyState)keyState.textContent='That does not look like a Gemini API key. It starts with AIza.';return;}
-  const ok=await ai.save(value);if(input)input.value='';
-  if(!ok){if(keyState)keyState.textContent='The key could not be saved on this device.';return;}
+  if(value.length<20||/[^\x21-\x7e]/.test(value)){if(keyState)keyState.textContent='Paste the whole key from AI Studio, with no spaces.';return;}
+  if(keyState)keyState.textContent='Checking the key with Google…';
+  const result=await ai.save(value);if(input)input.value='';
+  if(!result?.ok){if(keyState)keyState.textContent=result?.message||'Google rejected this key.';return;}
   await readKey();paintAi();notify('Gemini key saved on this device. Auto-sort can run now.');
  });
  keyRemove?.addEventListener('click',async()=>{await ai.clear();await readKey();paintAi();notify('Gemini key removed from this device. Auto-sort is off.');});
  $('auto-vision')?.addEventListener('change',()=>{visionChoice=$('auto-vision').checked;cancelVision();});
- $('state-drive')?.addEventListener('click',()=>{
-  if(!google?.idToken){notify('Sign in with Google first, then connect Drive.');return;}
-  if(!driveOk){void grant(true);return;}
-  notify('Drive is connected. Takhti keeps its own hidden app folder; your other files are not touched.');
- });
- $('state-calendar')?.addEventListener('click',()=>{
-  if(!google?.idToken){notify('Sign in with Google first, then connect Calendar.');return;}
-  if(calendarOk){notify('Calendar is connected. Dated tasks go to your Takhti calendar.');return;}
+ $('state-drive-action')?.addEventListener('click',()=>{void grant(true,'state-drive');});
+ $('state-calendar-action')?.addEventListener('click',()=>{
   if(driveOk&&canSchedule&&!cache.calendarId){$('make-calendar').click();return;}
-  void grant(true);
+  void grant(true,'state-calendar');
  });
  try{
   const req=await fetch('/api/features',{cache:'no-store',signal:AbortSignal.timeout(4000)});if(!req.ok)return local();config=await req.json();
@@ -146,9 +163,7 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
    const back=await google.restore();
    if(back.linked){driveLinked=true;canSchedule=back.calendar;update();await flush({pull:true});if(!$('status').classList.contains('warning'))notify('Reconnected to Google Drive.');}
   }
-  $('connect-drive').onclick=()=>grant(true);
   $('sync-drive').onclick=()=>flush({pull:true});
-  const cc=$('connect-calendar');if(cc)cc.onclick=()=>grant(true);
   $('cloud-logout').onclick=()=>{cancelVision();google.clear();driveLinked=canSchedule=safeToMakeCalendar=driveOk=calendarOk=false;notify('Disconnected for this tab. Local captures are retained.');update();};
   $('make-calendar').onclick=async()=>{
    const token=google.accessToken;if(!canSchedule||!safeToMakeCalendar||cache.calendarId||busy||!token)return;
@@ -186,13 +201,14 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   persist();render();
   if(driveLinked)await flush();
   notify(driveLinked?'Deleted. Other devices drop it on its next sync.':'Deleted from this device.');
- },summary:()=>driveLinked?'Saved on this device. Drive sync is connected.':'Saved on this device. Drive sync is off.',
+ },summary:()=>summary(),
  visionEnabled:()=>visionEnabled(),aiOffMessage:()=>aiOffMessage(),refreshState:()=>refreshState(),
  async idle({strokes,epoch,current}){
   if(!visionEnabled()||!strokes.length||epoch===visionEpoch||!current())return;
   visionEpoch=epoch;const ink=presentInk(strokes);const result=await gate({ink,idToken:google?.idToken,current:()=>current()&&visionEnabled()});
   if(!current())return;
   if(result.mode==='classified'&&result.result){autoSave(result.result);notify('New handwriting sorted.');}
+  else if(result.mode==='key-rejected')notify(result.message||'Google rejected your Gemini key. Paste a new one in Settings.');
   else if(result.mode==='rate-limited'||result.mode==='cooldown')notify('Auto-sort is taking a break. Your draft is saved here; you can sort it manually.');
   else if(!['superseded','off'].includes(result.mode))notify('Auto-sort couldn’t read this capture. Your draft is still here.');
  }};
