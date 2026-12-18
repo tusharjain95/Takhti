@@ -35,3 +35,4 @@ body{padding-top:env(safe-area-inset-top,0px);padding-right:env(safe-area-inset-
 .file-row{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem;width:100%;padding:.45rem .6rem;border:1px solid var(--line);border-radius:.55rem;background:var(--white);font:inherit;text-align:left;cursor:pointer}
 .file-row small{color:var(--muted);font-size:.78rem}
 #detail-files-block h3{margin:.8rem 0 .2rem}
+.state-action{padding:.5rem .85rem;border:1px solid var(--line);background:var(--white);color:var(--ink);border-radius:.56rem;font-weight:650}
