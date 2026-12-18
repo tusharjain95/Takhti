@@ -43,3 +43,14 @@ test('Google token must be signed and bound to the owner, audience, issuer and e
  assert.equal(await verifyOwner(issue({}),options),'fixture');assert.equal(await verifyOwner(issue({aud:'other'}),options),null);assert.equal(await verifyOwner(issue({email:'other@example.test'}),options),null);
  assert.equal(await verifyOwner(issue({exp:1}),options),null);assert.equal(await verifyOwner(issue({}).replace(/\.[^.]+$/,'.AAAA'),options),null);
 });
+import {verifyOwnerAccessToken} from '../server/owner.mjs';
+test('a returning device refreshes with an owner access token instead of prompting',async()=>{
+ const info={azp:'takhti-client',sub:'fixture',email:'owner@example.test',email_verified:'true',exp:String(Math.floor(Date.now()/1000)+600),scope:'openid https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.app.created'};
+ const ok=async()=>({ok:true,json:async()=>info});
+ const args={clientId:'takhti-client',ownerEmail:'owner@example.test',scopes:['https://www.googleapis.com/auth/drive.appdata'],fetchImpl:ok};
+ assert.equal(await verifyOwnerAccessToken('access-token-fixture-value',args),'fixture');
+ assert.equal(await verifyOwnerAccessToken('access-token-fixture-value',{...args,clientId:'other-client'}),null);
+ assert.equal(await verifyOwnerAccessToken('access-token-fixture-value',{...args,ownerEmail:'someone@example.test'}),null);
+ assert.equal(await verifyOwnerAccessToken('access-token-fixture-value',{...args,scopes:['https://www.googleapis.com/auth/gmail.readonly']}),null);
+ assert.equal(await verifyOwnerAccessToken('access-token-fixture-value',{...args,fetchImpl:async()=>({ok:true,json:async()=>({...info,exp:'1'})})}),null);
+});
