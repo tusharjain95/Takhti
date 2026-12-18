@@ -1,6 +1,6 @@
 // Turns a saved note into PDF pages drawn on a canvas: text, handwriting, photo and file list.
 import {makePdf,bytesToBase64} from './pdf.mjs';
-import {blocks,firstLine} from './rich.js';
+import {blocksWithRuns,firstLine} from './rich.js';
 
 const W=1240,H=1754,M=90,BODY=31,LEAD=46;
 const FONT='-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari",system-ui,sans-serif';
@@ -78,6 +78,43 @@ function inkToJpeg(strokes){
   return drawn.canvas.toDataURL('image/jpeg',0.9);
 }
 
+function fontFor(run,size){const style=run.italic?'italic ':'';const weight=run.bold?'700':'400';return `${style}${weight} ${size}px ${FONT}`;}
+
+function layoutRuns(ctx,runs,size,maxWidth){
+  const words=[];
+  for(const run of runs){
+    const font=fontFor(run,size);
+    for(const piece of String(run.text).split(/(\s+)/)){
+      if(!piece)continue;
+      if(/^\s+$/.test(piece)){words.push({space:true,text:' ',font});continue;}
+      words.push({space:false,text:piece,font,href:run.href||''});
+    }
+  }
+  const measure=word=>{ctx.font=word.font;return ctx.measureText(word.text).width;};
+  const lines=[];let line=[];let width=0;
+  for(const word of words){
+    if(word.space){if(width>0){line.push(word);width+=measure(word);}continue;}
+    const w=measure(word);
+    if(width+w>maxWidth&&line.length){lines.push(line);line=[];width=0;}
+    line.push(word);width+=w;
+  }
+  if(line.length)lines.push(line);
+  return lines.map(l=>{while(l.length&&l[l.length-1].space)l.pop();return l;});
+}
+
+function drawRunLine(ctx,line,x,y,color){
+  let cx=x;
+  for(const word of line){
+    ctx.font=word.font;
+    ctx.fillStyle=word.href?'#1c5f47':color;
+    ctx.fillText(word.text,cx,y);
+    const w=ctx.measureText(word.text).width;
+    if(word.href){ctx.strokeStyle='#1c5f47';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(cx,y+4);ctx.lineTo(cx+w,y+4);ctx.stroke();}
+    cx+=w;
+  }
+  return cx;
+}
+
 export async function noteToPdf(record,{title='Takhti note'}={}){
   const pages=[];
   let canvas=document.createElement('canvas');
@@ -110,22 +147,35 @@ export async function noteToPdf(record,{title='Takhti note'}={}){
     }
   }
 
-  const richRows=blocks(record.body||'');
+  const richRows=blocksWithRuns(record.body||'');
   if(richRows.length){
     for(const row of richRows){
       if(row.type==='h1'||row.type==='h2'||row.type==='h3'){
         const size=row.type==='h1'?38:row.type==='h2'?34:31;
-        ctx.fillStyle='#202a24';ctx.font=`700 ${size}px ${FONT}`;
-        for(const line of wrap(ctx,row.text,W-M*2)){need(size+18);ctx.fillText(line,M,y+size);y+=size+18;}
+        const runs=row.runs.map(run=>({...run,bold:true}));
+        for(const line of layoutRuns(ctx,runs,size,W-M*2)){
+          need(size+18);
+          drawRunLine(ctx,line,M,y+size,'#202a24');
+          y+=size+18;
+        }
         y+=6;continue;
       }
       if(row.type==='li'){
-        ctx.fillStyle='#3d4b43';ctx.font=`400 ${BODY}px ${FONT}`;
-        for(const line of wrap(ctx,`${row.marker}  ${row.text}`,W-M*2-24)){need(LEAD);ctx.fillText(line,M+24,y+BODY);y+=LEAD;}
+        ctx.font=`400 ${BODY}px ${FONT}`;
+        const indent=Math.max(26,Math.round(ctx.measureText(row.marker).width)+16);
+        for(const line of layoutRuns(ctx,row.runs,BODY,W-M*2-indent)){
+          need(LEAD);
+          if(row.marker){ctx.font=`400 ${BODY}px ${FONT}`;ctx.fillStyle='#3d4b43';ctx.fillText(row.marker,M,y+BODY);}
+          drawRunLine(ctx,line,M+indent,y+BODY,'#3d4b43');
+          y+=LEAD;
+        }
         continue;
       }
-      ctx.fillStyle='#3d4b43';ctx.font=`400 ${BODY}px ${FONT}`;
-      for(const line of wrap(ctx,row.text,W-M*2)){need(LEAD);ctx.fillText(line,M,y+BODY);y+=LEAD;}
+      for(const line of layoutRuns(ctx,row.runs,BODY,W-M*2)){
+        need(LEAD);
+        drawRunLine(ctx,line,M,y+BODY,'#3d4b43');
+        y+=LEAD;
+      }
       y+=12;
     }
     y+=14;
