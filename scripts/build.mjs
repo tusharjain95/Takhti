@@ -1,9 +1,15 @@
-import { cp, rm, writeFile, readFile, readdir } from 'node:fs/promises';
+import { cp, rm, writeFile, readFile, readdir, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+// Copy file by file: relying on directory-copy merge behaviour gives different
+// layouts on different machines, and a nested folder in dist breaks the APK assets.
 await rm('dist',{recursive:true,force:true});
-await cp('public','dist',{recursive:true});
-await cp('src','dist',{recursive:true});
-const paths=(await readdir('dist',{withFileTypes:true})).filter(d=>d.isFile()&&d.name!=='sw.js').map(d=>d.name).sort();
+await mkdir('dist',{recursive:true});
+for (const dir of ['public','src']) {
+  for (const entry of await readdir(dir,{withFileTypes:true})) {
+    if (entry.isFile()) await cp(`${dir}/${entry.name}`,`dist/${entry.name}`);
+  }
+}
+const paths=(await readdir('dist')).filter(n=>n!=='sw.js').sort();
 const hash=createHash('sha256');
 for (const f of paths) hash.update(f).update(await readFile(`dist/${f}`));
 const cache=`takhti-shell-${hash.digest('hex').slice(0,16)}`;
