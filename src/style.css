@@ -21,3 +21,11 @@ body{padding-top:env(safe-area-inset-top,0px);padding-right:env(safe-area-inset-
 .focus-mode #focus{min-height:44px;padding:.6rem 1rem;box-shadow:0 4px 14px #1b382b26}
 #google-login{min-height:0}
 #google-login>div{min-height:0!important}
+
+#photo-btn{margin-right:8px}
+.tabs{display:flex;gap:6px;margin:10px 0 4px;flex-wrap:wrap}
+.tabs button[aria-pressed=true]{background:var(--soft);border-color:#afbdb0}
+.tab-add{margin:6px 0 2px}
+.entry .thumb{display:block;width:100%;max-width:220px;border-radius:8px;margin-top:8px;border:1px solid var(--line)}
+#detail-photo-wrap{margin:10px 0 0}
+#detail-photo{display:block;max-width:100%;border-radius:10px;border:1px solid var(--line)}
