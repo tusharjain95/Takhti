@@ -18,6 +18,7 @@ export async function nativeFetch(url,opts={}){
  if(opts.signal?.aborted)throw Error('Cancelled');
  return new Response(r.status===204?null:r.body,{status:r.status,headers:{'Content-Type':'application/json'}});
 }
+export function sessionRemembered(){return !!bridge;}
 export async function makeGoogleClient(config,button,signed,error){
  if(!config.googleClientId||!bridge)throw Error('Native Google sign-in is unavailable');
  let owner=false,authorized=false;const enter=document.createElement('button');enter.textContent='Continue with Google';button.append(enter);
@@ -26,7 +27,11 @@ export async function makeGoogleClient(config,button,signed,error){
   try{const r=await invoke('login',{},180000);if(r.status!==200)throw Error('Google sign-in was not completed or is not the Takhti owner.');owner=true;signed();}
   catch(e){error(e);}finally{enter.disabled=false;}
  };
- return {get idToken(){return owner?'native-owner-session':null;},get accessToken(){return authorized?'native-google-session':null;},async requestData({calendar=false}={}){
+ return {get idToken(){return owner?'native-owner-session':null;},
+  async restore(){
+   try{const r=await invoke('restore',{},20000);const body=JSON.parse(r.body||'{}');if(!body.linked)return {linked:false,calendar:false};
+    owner=true;authorized=true;signed();return {linked:true,calendar:!!body.calendar};}catch{return {linked:false,calendar:false};}
+  },get accessToken(){return authorized?'native-google-session':null;},async requestData({calendar=false}={}){
   if(!owner)throw Error('Sign in first');const r=await invoke('connect',{calendar},180000);if(r.status!==200)throw Error('Google access not granted');authorized=true;
  },clear(){owner=authorized=false;void invoke('logout').catch(()=>{});}};
 }
