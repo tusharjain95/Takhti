@@ -40,3 +40,26 @@ body{padding-top:env(safe-area-inset-top,0px);padding-right:env(safe-area-inset-
 #convert-due input{padding:6px;border:1px solid var(--line);border-radius:6px}
 #convert-due{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:.4rem 0 0}
 dialog{overflow:auto}
+
+/* Rich note body */
+.rich-toolbar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.rich-toolbar button{font:inherit;font-size:13px;line-height:1;padding:9px 11px;min-height:36px;border:1px solid #d9d2c2;border-radius:9px;background:#fbf8f0;color:#254637}
+.rich-toolbar button[aria-pressed=true]{background:#254637;border-color:#254637;color:#f6f3ea}
+.rich{min-height:96px;max-height:42vh;overflow:auto;padding:12px 14px;border:1px solid #d9d2c2;border-radius:12px;background:#fffdf7;color:#202a24;line-height:1.55;font-size:15.5px}
+.rich:empty::before{content:attr(data-placeholder);color:#8a9a90}
+.rich:focus{outline:2px solid #254637;outline-offset:1px}
+.rich h1{font-size:22px;margin:6px 0 4px}
+.rich h2{font-size:18px;margin:6px 0 4px}
+.rich h3{font-size:16px;margin:6px 0 4px}
+.rich p{margin:0 0 8px}
+.rich ul,.rich ol{margin:0 0 8px;padding-left:24px}
+.rich li{margin:2px 0}
+.rich li.check{list-style:none;position:relative;padding-left:26px}
+.rich li.check::before{content:"\2610";position:absolute;left:0;top:0;color:#254637;font-size:17px;line-height:1.4}
+.rich li.check[data-checked=true]::before{content:"\2611"}
+.rich li.check[data-checked=true]{color:#5b6b61;text-decoration:line-through}
+.rich a{color:#1c5f47;text-decoration:underline}
+.link-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}
+.link-row input{flex:1 1 180px;min-width:0;font:inherit;font-size:14px;padding:9px 11px;border:1px solid #d9d2c2;border-radius:9px;background:#fffdf7;color:#202a24}
+.link-row button{font:inherit;font-size:13px;padding:9px 12px;min-height:36px;border:1px solid #d9d2c2;border-radius:9px;background:#fbf8f0;color:#254637}
+.link-row button.primary{background:#254637;border-color:#254637;color:#f6f3ea}
