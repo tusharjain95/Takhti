@@ -6,7 +6,7 @@ export default async function handler(req,res){
  if(!domain||req.headers.origin!==domain||typeof auth!=='string'||!auth.startsWith('Bearer '))return res.status(403).json({ok:false});
  const credential=auth.slice(7), clientId=process.env.GOOGLE_OAUTH_CLIENT_ID, ownerEmail=process.env.TAKHTI_OWNER_EMAIL;
  const owner=credential.split('.').length===3
-   ? await verifyOwner(credential,{clientId,ownerEmail})
+   ? await verifyOwner(credential,{clientId,androidClientId:process.env.TAKHTI_ANDROID_CLIENT_ID,ownerEmail})
    : await verifyOwnerAccessToken(credential,{clientId,ownerEmail,scopes:['https://www.googleapis.com/auth/drive.appdata']});
  if(!owner)return res.status(401).json({ok:false});
  const accessToken=req.body?.googleAccessToken;
