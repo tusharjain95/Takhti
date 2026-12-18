@@ -75,6 +75,45 @@ export function sanitizeRich(html){
   return out.join('').slice(0,LIMIT);
 }
 
+export function runsOf(node){
+  const out=[];
+  const walk=(n,bold,italic,href)=>{
+    for(const child of n.childNodes){
+      if(child.nodeType===3){if(child.nodeValue)out.push({text:child.nodeValue,bold,italic,href});continue;}
+      if(child.nodeType!==1)continue;
+      const tag=child.tagName.toLowerCase();
+      if(tag==='br'){out.push({text:'\n',bold,italic,href});continue;}
+      if(tag==='strong'||tag==='b')walk(child,true,italic,href);
+      else if(tag==='em'||tag==='i')walk(child,bold,true,href);
+      else if(tag==='a')walk(child,bold,italic,safeHref(child.getAttribute('href'))||href);
+      else walk(child,bold,italic,href);
+    }
+  };
+  walk(node,false,false,'');
+  return out;
+}
+
+export function blocksWithRuns(html){
+  const clean=sanitizeRich(html);
+  if(!clean)return [];
+  const doc=new DOMParser().parseFromString(`<body>${clean}</body>`,'text/html');
+  const rows=[];
+  for(const node of doc.body.children){
+    const tag=node.tagName.toLowerCase();
+    if(tag==='ul'||tag==='ol'){
+      const ordered=tag==='ol';
+      [...node.children].forEach((li,index)=>{
+        const check=li.classList.contains('check');
+        const marker=check?(li.getAttribute('data-checked')==='true'?'\u2611':'\u2610'):ordered?`${index+1}.`:'\u2022';
+        rows.push({type:'li',marker,runs:runsOf(li)});
+      });
+      continue;
+    }
+    rows.push({type:tag,marker:'',runs:runsOf(node)});
+  }
+  return rows.filter(row=>row.runs.some(run=>run.text.trim())||row.marker);
+}
+
 export function blocks(html){
   const clean=sanitizeRich(html);
   if(!clean)return [];
