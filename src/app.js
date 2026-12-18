@@ -1,7 +1,7 @@
 import {capture,digest,freshState,idleDelay,resume,writingDays} from './model.js';
 import {readState,writeState} from './storage.js';
 import {noteToPdf} from './export.mjs';
-import {escapeText,firstLine,safeHref,sanitizeRich} from './richtext.js';
+import {escapeText,firstLine,safeHref,sanitizeRich} from './rich.js';
 const $=id=>document.getElementById(id), ink=$('ink'), caption=$('caption'), status=$('status');
 const captureDialog=$('capture-dialog'), detail=$('entry-dialog'), form=$('capture-form');
 const baseStatus='Saved on this device. AI and Google sync are off.';
