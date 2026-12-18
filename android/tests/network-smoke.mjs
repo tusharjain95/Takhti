@@ -9,6 +9,9 @@ try{
   window.TakhtiNative={postMessage(raw){const msg=JSON.parse(raw);window.testEvents.push({command:msg.command,url:msg.url,method:msg.method,dialog:msg.dialog});let out={};
    if(msg.command==='restore')out={linked:true,calendar:true};
    if(msg.command==='ai-key-status')out={saved:true};
+   if(msg.command==='attach')out={files:[{name:'Plan.pdf',mime:'application/pdf',size:2048,driveId:'drive-1'}]};
+   if(msg.command==='open-attachment')out={ok:true};
+   if(msg.command==='share-file'){window.testEvents.push({command:'share-file-size',size:(msg.base64||'').length});out={ok:true};}
    if(msg.command==='ai-classify')out={mode:'classified',result:{kind:'breadcrumb',title:'Pick up here',dueDate:'',unclear:false}};
    if(msg.url==='/api/features')out={googleClientId:'test.apps.googleusercontent.com',aiAvailable:true};
    if(msg.url?.startsWith('https://www.googleapis.com/drive/v3/files?'))out={files:[]};
@@ -39,6 +42,18 @@ try{
  await p.waitForTimeout(250);
  const closed=await p.evaluate(()=>{const s=window.testEvents.filter(x=>x.command==='ui-state');return s.length>1&&s[s.length-1].dialog===false&&!document.getElementById('entry-dialog').open;});
  assert(opened);assert(closed);
+ await p.getByRole('button',{name:'Pick up here breadcrumb'}).click();
+ await p.waitForTimeout(200);
+ await p.getByRole('button',{name:'Add files'}).click();
+ await p.waitForTimeout(600);
+ await p.locator('#detail-files .file-row').first().click();
+ await p.waitForTimeout(200);
+ await p.getByRole('button',{name:'Export as PDF'}).click();
+ await p.waitForTimeout(2500);
+ const filesSeen=await p.evaluate(()=>window.testEvents.filter(x=>['attach','open-attachment','share-file','share-file-size'].includes(x.command)).map(x=>x.command));
+ assert(filesSeen.includes('attach'));assert(filesSeen.includes('open-attachment'));assert(filesSeen.includes('share-file'));
+ const pdfSize=await p.evaluate(()=>{const s=window.testEvents.filter(x=>x.command==='share-file-size');return s.length?s[s.length-1].size:0;});
+ assert(pdfSize>5000,'the exported PDF should carry real bytes');
  if(process.env.TAKHTI_PREVIEW){await p.locator('#takhti-settings').scrollIntoViewIfNeeded();await p.screenshot({path:process.env.TAKHTI_PREVIEW});}
  console.log('Packaged Android web assets: native sign-in, Drive revision upload and auto-sort wired; test used simulated native replies, no Google account or Gemini request.');
 }catch(e){console.log('page errors:',errs.slice(0,5));console.log(await p.evaluate(()=>({events:window.testEvents,status:document.getElementById("status")?.textContent,cloud:document.getElementById("cloud-status")?.textContent,entries:document.getElementById("records")?.textContent})));throw e;}finally{await b.close();}
