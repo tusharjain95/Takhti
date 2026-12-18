@@ -21,17 +21,38 @@ export async function nativeFetch(url,opts={}){
 export function sessionRemembered(){return !!bridge;}
 export async function makeGoogleClient(config,button,signed,error){
  if(!config.googleClientId||!bridge)throw Error('Native Google sign-in is unavailable');
- let owner=false,authorized=false;const enter=document.createElement('button');enter.textContent='Continue with Google';button.append(enter);
+ let signedIn=false,authorized=false;const enter=document.createElement('button');enter.textContent='Continue with Google';button.append(enter);
  enter.onclick=async()=>{
-  if(enter.disabled)return;enter.disabled=true;owner=authorized=false;
-  try{const r=await invoke('login',{},180000);if(r.status!==200){let why='';try{why=JSON.parse(r.body||'{}').error||'';}catch{}throw Error(why?`Google sign-in failed (${why}).`:'Google sign-in was not completed or is not the Takhti owner.');}owner=true;signed();}
-  catch(e){error(e);}finally{enter.disabled=false;}
+  if(enter.disabled)return;enter.disabled=true;signedIn=authorized=false;
+  try{
+   const r=await invoke('login',{},180000);
+   if(r.status!==200){let why='';try{why=JSON.parse(r.body||'{}').error||'';}catch{}throw Error(why?`Google sign-in failed (${why}).`:'Google sign-in was not completed.');}
+   signedIn=true;signed();
+  }catch(e){error(e);}finally{enter.disabled=false;}
  };
- return {get idToken(){return owner?'native-owner-session':null;},
+ return {get idToken(){return signedIn?'native-owner-session':null;},
   async restore(){
    try{const r=await invoke('restore',{},20000);const body=JSON.parse(r.body||'{}');if(!body.linked)return {linked:false,calendar:false};
-    owner=true;authorized=true;signed();return {linked:true,calendar:!!body.calendar};}catch{return {linked:false,calendar:false};}
+    signedIn=true;authorized=true;signed();return {linked:true,calendar:!!body.calendar};}catch{return {linked:false,calendar:false};}
   },get accessToken(){return authorized?'native-google-session':null;},async requestData({calendar=false}={}){
-  if(!owner)throw Error('Sign in first');const r=await invoke('connect',{calendar},180000);if(r.status!==200)throw Error('Google access not granted');authorized=true;
- },clear(){owner=authorized=false;void invoke('logout').catch(()=>{});}};
+  if(!signedIn)throw Error('Sign in first');const r=await invoke('connect',{calendar},180000);if(r.status!==200)throw Error('Google access not granted');authorized=true;
+ },clear(){signedIn=authorized=false;void invoke('logout').catch(()=>{});}};
+}
+function todayInIndia(){
+ const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const m={};for(const x of p)m[x.type]=x.value;return `${m.year}-${m.month}-${m.day}`;
+}
+export async function aiKeyStatus(){try{const r=await invoke('ai-key-status',{},10000);return !!JSON.parse(r.body||'{}').saved;}catch{return false;}}
+export async function aiKeySave(key){try{const r=await invoke('ai-key-save',{key:String(key)},20000);return r.status===200;}catch{return false;}}
+export async function aiKeyClear(){try{const r=await invoke('ai-key-clear',{},10000);return r.status===200;}catch{return false;}}
+export async function aiClassify({ink}){
+ if(!bridge)return {mode:'off'};
+ try{
+  const r=await invoke('ai-classify',{image:String(ink||''),today:todayInIndia()},40000);
+  if(r.status===200){const o=JSON.parse(r.body||'{}');return o.mode?o:{mode:'unavailable'};}
+  if(r.status===429)return {mode:'rate-limited'};
+  if(r.status===503)return {mode:'off'};
+  if(r.status===422)return {mode:'unclear'};
+  return {mode:'unavailable'};
+ }catch{return {mode:'unavailable'};}
 }
