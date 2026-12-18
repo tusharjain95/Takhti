@@ -116,7 +116,13 @@ final class TakhtiCloudBridge {
                     },reply,id);
                 }catch(Exception e){done(reply,id,401,"{}");}
             }
-            @Override public void onError(GetCredentialException e){loginInProgress=false;done(reply,id,401,"{}");}
+            @Override public void onError(GetCredentialException e){
+                loginInProgress=false;
+                String type=e==null?"unknown":e.getClass().getSimpleName();
+                String detail=e==null?"":String.valueOf(e.getMessage()).replaceAll("[^A-Za-z0-9 ._:-]"," ").trim();
+                if(detail.length()>120)detail=detail.substring(0,120);
+                done(reply,id,401,"{\"error\":\""+type+(detail.isEmpty()?"":" "+detail)+"\"}");
+            }
         });
     }
     void restore(String id,JavaScriptReplyProxy reply){
