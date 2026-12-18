@@ -26,7 +26,7 @@ test('opt-in never sends an old draft and a quota failure keeps the new ink',asy
  await page.route('**/api/owner-session',r=>r.fulfill({json:{ok:true}}));
  await page.route('**/api/classify',r=>{requests++;return r.fulfill({status:429,json:{mode:'rate-limited'}});});
  await page.goto('/');await draw(page);
- await page.getByText('Settings',{exact:true}).click();await page.getByRole('button',{name:'Fixture sign-in'}).click();await page.getByLabel('Auto-sort new ink for this session').check();
+ await page.getByText('Settings',{exact:true}).click();await page.getByRole('button',{name:'Fixture sign-in'}).click();await page.getByLabel('Auto-sort new ink').check();
  await page.waitForTimeout(4200);expect(requests).toBe(0);await page.locator('#save').scrollIntoViewIfNeeded();await store(page,'Note');
  await page.locator('#ink').scrollIntoViewIfNeeded();await draw(page);
  await expect.poll(()=>requests,{timeout:6500}).toBe(1);await expect(page.getByText('Auto-sort is taking a break.',{exact:false})).toBeVisible();await expect(page.getByRole('button',{name:'Save capture'})).toBeEnabled();
