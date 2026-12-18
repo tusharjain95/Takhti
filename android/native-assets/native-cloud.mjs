@@ -24,7 +24,7 @@ export async function makeGoogleClient(config,button,signed,error){
  let owner=false,authorized=false;const enter=document.createElement('button');enter.textContent='Continue with Google';button.append(enter);
  enter.onclick=async()=>{
   if(enter.disabled)return;enter.disabled=true;owner=authorized=false;
-  try{const r=await invoke('login',{},180000);if(r.status!==200)throw Error('Google sign-in was not completed or is not the Takhti owner.');owner=true;signed();}
+  try{const r=await invoke('login',{},180000);if(r.status!==200){let why='';try{why=JSON.parse(r.body||'{}').error||'';}catch{}throw Error(why?`Google sign-in failed (${why}).`:'Google sign-in was not completed or is not the Takhti owner.');}owner=true;signed();}
   catch(e){error(e);}finally{enter.disabled=false;}
  };
  return {get idToken(){return owner?'native-owner-session':null;},
