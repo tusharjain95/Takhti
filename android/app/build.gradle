@@ -7,10 +7,10 @@ android {
         applicationId 'com.takhti.app'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
     }
-    sourceSets { main { assets.srcDir('../../dist') } }
+    sourceSets { main { assets.srcDir(layout.buildDirectory.dir('generated/takhtiAssets')) } }
     signingConfigs {
         if (System.getenv('TAKHTI_KEYSTORE')) {
             release {
@@ -24,4 +24,22 @@ android {
     buildTypes {
         release { if (System.getenv('TAKHTI_KEYSTORE')) signingConfig signingConfigs.release }
     }
+}
+
+
+def packagedNotebook = layout.buildDirectory.dir('generated/takhtiAssets')
+tasks.register('prepareNotebookAssets', Exec) {
+    commandLine 'node', rootProject.file('prepare-notebook-assets.mjs').absolutePath, rootProject.file('../dist').absolutePath, packagedNotebook.get().asFile.absolutePath
+    inputs.dir(rootProject.file('../dist'))
+    inputs.dir(rootProject.file('native-assets'))
+    inputs.file(rootProject.file('prepare-notebook-assets.mjs'))
+    outputs.dir(packagedNotebook)
+}
+tasks.named('preBuild').configure { dependsOn('prepareNotebookAssets') }
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    implementation 'com.google.android.gms:play-services-auth:21.3.0'
 }
