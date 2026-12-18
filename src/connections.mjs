@@ -89,6 +89,21 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
    try{await schedule(google.accessToken,cache.calendarId,makeCalendarEvent(r,{localTime:chosen,reminderMinutes:Number(lead)}));notify('Task added to your Takhti calendar.');}
    catch{notify('Task saved locally, but Calendar did not accept it.');}
   })();
+ },sortPhoto:async record=>{
+  if(!record?.photo||!google?.idToken||!config?.aiAvailable||!$('auto-vision').checked)return false;
+  let result;
+  try{result=await gate({ink:record.photo,idToken:google.idToken,current:()=>true});}catch{return false;}
+  if(result.mode!=='classified'||!result.result)return false;
+  const r=result.result;
+  record.kind=r.kind;record.title=String(r.title||'').slice(0,240);
+  record.due=r.kind==='task'&&r.dueDate?r.dueDate:'';record.taskTime='';record.unsorted=false;
+  persist();recordRevision(record);if(driveLinked)void flush();
+  if(record.kind==='task'&&record.due&&canSchedule&&cache.calendarId){
+   const chosen=state.timing.taskTime, lead=state.timing.lead;
+   if(chosen&&lead!=='')void (async()=>{try{await schedule(google.accessToken,cache.calendarId,makeCalendarEvent(record,{localTime:chosen,reminderMinutes:Number(lead)}));}catch{}})();
+  }
+  notify(`Photo sorted as a ${record.kind}.`);
+  return true;
  },remove:async id=>{
   const index=state.records.findIndex(r=>r.id===id);
   if(index<0)return;
