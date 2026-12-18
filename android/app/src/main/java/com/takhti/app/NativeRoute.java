@@ -9,7 +9,7 @@ import java.util.Set;
 
 final class NativeRoute {
     static final String ORIGIN = "https://takhti-pi.vercel.app";
-    static final int NONE=0, OWNER=1, GOOGLE=2;
+    static final int NONE=0, OWNER=1, GOOGLE=2, GEMINI=3;
     final URI uri;
     final int auth;
     NativeRoute(URI uri,int auth){this.uri=uri;this.auth=auth;}
@@ -33,10 +33,15 @@ final class NativeRoute {
                 if(p.equals("/api/classify")&&method.equals("POST")&&u.getRawQuery()==null)return new NativeRoute(u,OWNER);
                 return null;
             }
+            if("generativelanguage.googleapis.com".equals(h)){
+                if(method.equals("POST")&&p.equals("/v1beta/models/gemini-3.5-flash-lite:generateContent")&&u.getRawQuery()==null)return new NativeRoute(u,GEMINI);
+                return null;
+            }
             if(!"www.googleapis.com".equals(h))return null;
             if(method.equals("GET")&&p.equals("/drive/v3/files")&&query(u,"spaces","q","fields","pageSize","pageToken","orderBy"))return new NativeRoute(u,GOOGLE);
             if(method.equals("GET")&&p.matches("/drive/v3/files/[A-Za-z0-9_-]{1,175}")&&"alt=media".equals(u.getRawQuery()))return new NativeRoute(u,GOOGLE);
             if(method.equals("POST")&&p.equals("/upload/drive/v3/files")&&"uploadType=multipart&fields=id".equals(u.getRawQuery()))return new NativeRoute(u,GOOGLE);
+            if(method.equals("GET")&&p.matches("/calendar/v3/calendars/[A-Za-z0-9_+%.@-]{1,220}/events")&&query(u,"maxResults"))return new NativeRoute(u,GOOGLE);
             if(u.getRawQuery()!=null)return null;
             if(method.equals("POST")&&p.equals("/calendar/v3/calendars"))return new NativeRoute(u,GOOGLE);
             if(method.equals("POST")&&p.matches("/calendar/v3/calendars/[A-Za-z0-9_+%.@-]{1,220}/events"))return new NativeRoute(u,GOOGLE);
