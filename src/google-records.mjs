@@ -47,6 +47,23 @@ export async function probeCalendar(token,calendarId,fetchImpl=fetch){
  if(!calendarId)return false;
  try{const r=await fetchImpl(`${CAL}/calendars/${encodeURIComponent(calendarId)}/events?maxResults=1`,{headers:{authorization:`Bearer ${token}`},signal:AbortSignal.timeout(8000)});return r.ok;}catch{return false;}
 }
+export async function uploadAttachment(token,{name,mime,blob},fetchImpl=fetch){
+ if(!(blob instanceof Blob))throw Error('Nothing to upload');
+ const type=mime||'application/octet-stream';
+ const boundary=`takhti-${crypto.randomUUID()}`;
+ const meta={name:String(name||'file').slice(0,200),parents:['appDataFolder'],mimeType:type,appProperties:{takhtiAttachment:'1'}};
+ const body=new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${type}\r\n\r\n`,blob,`\r\n--${boundary}--`],{type:`multipart/related; boundary=${boundary}`});
+ const r=await fetchImpl(`${UPLOAD}/files?uploadType=multipart&fields=id`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':`multipart/related; boundary=${boundary}`},body});
+ if(!r.ok)throw Error(`Upload failed (${r.status})`);
+ const saved=await r.json();
+ if(!saved?.id)throw Error('Upload failed');
+ return saved.id;
+}
+export async function downloadAttachment(token,driveId,fetchImpl=fetch){
+ const r=await fetchImpl(`${DRIVE}/files/${encodeURIComponent(driveId)}?alt=media`,{headers:{authorization:`Bearer ${token}`}});
+ if(!r.ok)throw Error(`Download failed (${r.status})`);
+ return r.blob();
+}
 export async function createCalendar(token,fetchImpl=fetch){
   return googleJson(`${CAL}/calendars`,token,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({summary:'Takhti',description:'Tasks captured in Takhti',timeZone:'Asia/Kolkata'})},fetchImpl);
 }
