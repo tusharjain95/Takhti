@@ -1,7 +1,9 @@
 import {makeGoogleClient,sessionRemembered} from './cloud-client.mjs';
 const nativeAi=null; // TAKHTI_NATIVE_AI
 const ai=nativeAi;
-import {downloadRevisions,uploadRevision,mergeRevisions,createCalendar,getCalendarPointer,setCalendarPointer,schedule,makeCalendarEvent,probeDrive,probeCalendar} from './google-records.mjs';
+const nativeFiles=null; // TAKHTI_NATIVE_FILES
+const files=nativeFiles;
+import {downloadRevisions,uploadRevision,mergeRevisions,createCalendar,getCalendarPointer,setCalendarPointer,schedule,makeCalendarEvent,probeDrive,probeCalendar,uploadAttachment,downloadAttachment} from './google-records.mjs';
 import {presentInk,makeVisionGate} from './vision-client.mjs';
 const $=x=>document.getElementById(x);
 export async function connectNotebook({state,persist,render,autoSave,cancelVision,onStatus}){
@@ -120,6 +122,61 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   }
   finally{refreshSoon();}
  }
+ async function pickWebFiles(){
+  return new Promise(resolve=>{
+   const input=document.createElement('input');
+   input.type='file';input.multiple=true;
+   input.onchange=()=>resolve([...(input.files||[])]);
+   input.oncancel=()=>resolve([]);
+   input.click();
+  });
+ }
+ async function attachTo(record){
+  if(!record)return {ok:false,message:'Open a note first.'};
+  const token=google?.accessToken;
+  if(!driveLinked||!token)return {ok:false,message:'Connect Google Drive first so files travel with the note.'};
+  let picked=[];
+  try{
+   if(files){const out=await files.attach();picked=Array.isArray(out?.files)?out.files:[];}
+   else picked=(await pickWebFiles()).map(f=>({name:f.name,mime:f.type||'application/octet-stream',size:f.size,blob:f}));
+  }catch{return {ok:false,message:'Files could not be picked on this device.'};}
+  if(!picked.length)return {ok:false,message:''};
+  const added=[];
+  for(const file of picked.slice(0,10)){
+   try{
+    const driveId=file.driveId||await uploadAttachment(token,{name:file.name,mime:file.mime,blob:file.blob});
+    added.push({id:crypto.randomUUID(),name:String(file.name||'file').slice(0,200),mime:file.mime||'application/octet-stream',size:Number(file.size)||0,driveId});
+   }catch{}
+  }
+  if(!added.length)return {ok:false,message:'Those files could not be saved to Drive.'};
+  record.attachments=[...(Array.isArray(record.attachments)?record.attachments:[]),...added];
+  recordRevision(record);persist();await flush();
+  return {ok:true,added:added.length,failed:picked.length-added.length};
+ }
+ async function openAttachment(file){
+  if(!file?.driveId)return {ok:false,message:'This file is not in Drive yet.'};
+  if(files)return files.open({driveId:file.driveId,name:file.name,mime:file.mime});
+  const token=google?.accessToken;
+  if(!token)return {ok:false,message:'Connect Google Drive to open this file.'};
+  try{
+   const blob=await downloadAttachment(token,file.driveId);
+   const url=URL.createObjectURL(blob);
+   window.open(url,'_blank','noopener');
+   setTimeout(()=>URL.revokeObjectURL(url),60000);
+   return {ok:true};
+  }catch{return {ok:false,message:'That file could not be opened.'};}
+ }
+ async function sharePdf(record,base64){
+  const clean=String(record?.title||'Takhti note').replace(/[^\w\s-]/g,'').trim().slice(0,60)||'Takhti note';
+  const name=`${clean}.pdf`;
+  if(files)return files.share({name,mime:'application/pdf',base64});
+  const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+  const link=document.createElement('a');
+  link.href=url;link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  return {ok:true};
+ }
  async function sortRecord(record){
   if(!record?.photo||!visionEnabled())return false;
   let result;
@@ -202,7 +259,7 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   if(driveLinked)await flush();
   notify(driveLinked?'Deleted. Other devices drop it on its next sync.':'Deleted from this device.');
  },summary:()=>summary(),
- visionEnabled:()=>visionEnabled(),aiOffMessage:()=>aiOffMessage(),refreshState:()=>refreshState(),
+ visionEnabled:()=>visionEnabled(),aiOffMessage:()=>aiOffMessage(),refreshState:()=>refreshState(),attachTo,openAttachment,sharePdf,filesAvailable:()=>!!(driveLinked&&google?.accessToken),
  async idle({strokes,epoch,current}){
   if(!visionEnabled()||!strokes.length||epoch===visionEpoch||!current())return;
   visionEpoch=epoch;const ink=presentInk(strokes);const result=await gate({ink,idToken:google?.idToken,current:()=>current()&&visionEnabled()});
@@ -212,4 +269,4 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   else if(result.mode==='rate-limited'||result.mode==='cooldown')notify('Auto-sort is taking a break. Your draft is saved here; you can sort it manually.');
   else if(!['superseded','off'].includes(result.mode))notify('Auto-sort couldn’t read this capture. Your draft is still here.');
  }};
-}
+ }
