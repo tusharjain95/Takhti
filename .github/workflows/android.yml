@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   signed-apk:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/android-network' && github.event_name == 'workflow_dispatch' && github.actor == 'tusharjain95'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -40,6 +40,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Check Android network policy and bundled UI
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/takhti-java-tests"
+          javac -d "$RUNNER_TEMP/takhti-java-tests" android/app/src/main/java/com/takhti/app/NativeRoute.java android/tests/NativeRouteTest.java
+          java -ea -cp "$RUNNER_TEMP/takhti-java-tests" com.takhti.app.NativeRouteTest
+          gradle -p android --no-daemon :app:prepareNotebookAssets
+          npx playwright install --with-deps chromium
+          node android/tests/network-smoke.mjs
       - name: Sign the APK
         env:
           KEYSTORE_B64: ${{ secrets.TAKHTI_ANDROID_KEYSTORE_B64 }}
@@ -62,7 +71,7 @@ jobs:
           (cd apk-out && sha256sum Takhti-Android.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: takhti-signed-android-apk
+          name: takhti-network-candidate-signed-apk
           path: apk-out/
           retention-days: 14
           if-no-files-found: error
