@@ -59,7 +59,7 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   google=await makeGoogleClient(config,$('google-login'),()=>{update();notify('Verified Google account. Choose which service to connect.');},e=>notify(e.message));
   if(sessionRemembered()){
    const back=await google.restore();
-   if(back.linked){driveLinked=true;canSchedule=back.calendar;update();await flush({pull:true});if(!status.classList.contains('warning'))notify('Reconnected to Google Drive.');}
+   if(back.linked){driveLinked=true;canSchedule=back.calendar;update();await flush({pull:true});if(!$('status').classList.contains('warning'))notify('Reconnected to Google Drive.');}
   }
   $('connect-drive').onclick=()=>grant(false);$('connect-calendar').onclick=()=>grant(true);$('sync-drive').onclick=()=>flush({pull:true});
   $('auto-vision').addEventListener('change',cancelVision);
