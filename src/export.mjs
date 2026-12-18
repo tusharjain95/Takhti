@@ -1,5 +1,6 @@
 // Turns a saved note into PDF pages drawn on a canvas: text, handwriting, photo and file list.
 import {makePdf,bytesToBase64} from './pdf.mjs';
+import {blocks,firstLine} from './richtext.js';
 
 const W=1240,H=1754,M=90,BODY=31,LEAD=46;
 const FONT='-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari",system-ui,sans-serif';
@@ -90,7 +91,7 @@ export async function noteToPdf(record,{title='Takhti note'}={}){
 
   ctx.fillStyle='#202a24';
   ctx.font=`700 46px ${FONT}`;
-  for(const line of wrap(ctx,record.title||'Untitled',W-M*2)){need(58);ctx.fillText(line,M,y+40);y+=58;}
+  for(const line of wrap(ctx,record.title||firstLine(record.body)||'Untitled',W-M*2)){need(58);ctx.fillText(line,M,y+40);y+=58;}
   y+=6;
   ctx.font=`400 24px ${FONT}`;
   ctx.fillStyle='#5b6b61';
@@ -107,6 +108,27 @@ export async function noteToPdf(record,{title='Takhti note'}={}){
       ctx.drawImage(img,M,y,drawW,drawH);
       y+=drawH+28;
     }
+  }
+
+  const richRows=blocks(record.body||'');
+  if(richRows.length){
+    for(const row of richRows){
+      if(row.type==='h1'||row.type==='h2'||row.type==='h3'){
+        const size=row.type==='h1'?38:row.type==='h2'?34:31;
+        ctx.fillStyle='#202a24';ctx.font=`700 ${size}px ${FONT}`;
+        for(const line of wrap(ctx,row.text,W-M*2)){need(size+18);ctx.fillText(line,M,y+size);y+=size+18;}
+        y+=6;continue;
+      }
+      if(row.type==='li'){
+        ctx.fillStyle='#3d4b43';ctx.font=`400 ${BODY}px ${FONT}`;
+        for(const line of wrap(ctx,`${row.marker}  ${row.text}`,W-M*2-24)){need(LEAD);ctx.fillText(line,M+24,y+BODY);y+=LEAD;}
+        continue;
+      }
+      ctx.fillStyle='#3d4b43';ctx.font=`400 ${BODY}px ${FONT}`;
+      for(const line of wrap(ctx,row.text,W-M*2)){need(LEAD);ctx.fillText(line,M,y+BODY);y+=LEAD;}
+      y+=12;
+    }
+    y+=14;
   }
 
   if(record.photo){
