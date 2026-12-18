@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
     private static final String HOME = "https://" + HOST + "/";
     private static final Map<String,String> MIME = new HashMap<>();
     private static final Set<String> ASSETS = new HashSet<>(Arrays.asList(
-        "index.html", "privacy.html", "native-cloud.mjs", "connections.mjs", "google-records.mjs", "vision-client.mjs", "style.css", "app.js", "storage.js", "model.js", "icon-192.png", "icon-512.png", "manifest.webmanifest"
+        "index.html", "privacy.html", "native-cloud.mjs", "connections.mjs", "google-records.mjs", "vision-client.mjs", "export.mjs", "pdf.mjs", "style.css", "app.js", "storage.js", "model.js", "icon-192.png", "icon-512.png", "manifest.webmanifest"
     ));
     static {
         MIME.put("html", "text/html"); MIME.put("css", "text/css"); MIME.put("js", "text/javascript");
@@ -110,6 +110,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
         if(cloud!=null&&requestCode==TakhtiCloudBridge.CONSENT_REQUEST)cloud.onActivityResult(resultCode,data);
+        if(cloud!=null&&requestCode==TakhtiCloudBridge.ATTACH_REQUEST)cloud.onAttachResult(resultCode,data);
         if(requestCode==PHOTO_REQUEST&&pendingFiles!=null){
             Uri[] result=null;
             try{result=WebChromeClient.FileChooserParams.parseResult(resultCode,data);}catch(Exception ignored){}
