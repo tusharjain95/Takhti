@@ -85,3 +85,9 @@ export async function fileShare({name,mime,base64}){
   return {ok:!!o.ok,message:o.message||''};
  }catch{return {ok:false,message:'The file could not be shared.'};}
 }
+export async function stylusPresent(){
+ try{
+  const r=await invoke('stylus',{},8000);
+  return !!JSON.parse(r.body||'{}').present;
+ }catch{return false;}
+}
