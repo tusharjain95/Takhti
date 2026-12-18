@@ -43,13 +43,21 @@ function todayInIndia(){
  const m={};for(const x of p)m[x.type]=x.value;return `${m.year}-${m.month}-${m.day}`;
 }
 export async function aiKeyStatus(){try{const r=await invoke('ai-key-status',{},10000);return !!JSON.parse(r.body||'{}').saved;}catch{return false;}}
-export async function aiKeySave(key){try{const r=await invoke('ai-key-save',{key:String(key)},20000);return r.status===200;}catch{return false;}}
+export async function aiKeySave(key){
+ try{
+  const r=await invoke('ai-key-save',{key:String(key)},30000);
+  if(r.status===200)return {ok:true};
+  let message='';try{message=JSON.parse(r.body||'{}').error||'';}catch{}
+  return {ok:false,message:message||'Google rejected this key.'};
+ }catch{return {ok:false,message:'The key could not be saved on this device.'};}
+}
 export async function aiKeyClear(){try{const r=await invoke('ai-key-clear',{},10000);return r.status===200;}catch{return false;}}
 export async function aiClassify({ink}){
  if(!bridge)return {mode:'off'};
  try{
   const r=await invoke('ai-classify',{image:String(ink||''),today:todayInIndia()},40000);
   if(r.status===200){const o=JSON.parse(r.body||'{}');return o.mode?o:{mode:'unavailable'};}
+  if(r.status===403){let message='';try{message=JSON.parse(r.body||'{}').message||'';}catch{}return {mode:'key-rejected',message};}
   if(r.status===429)return {mode:'rate-limited'};
   if(r.status===503)return {mode:'off'};
   if(r.status===422)return {mode:'unclear'};
