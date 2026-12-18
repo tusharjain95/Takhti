@@ -2,6 +2,9 @@ package com.takhti.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.widget.FrameLayout;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import android.graphics.Color;
@@ -12,6 +15,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebChromeClient;
+import android.webkit.ValueCallback;
 import android.webkit.WebViewClient;
 import java.io.IOException;
 import java.util.Arrays;
@@ -33,7 +38,10 @@ public final class MainActivity extends Activity {
         MIME.put("mjs", "text/javascript");
         MIME.put("png", "image/png"); MIME.put("webmanifest", "application/manifest+json");
     }
+    private static final int PHOTO_REQUEST=817;
     private WebView notebook;
+    private FrameLayout holder;
+    private ValueCallback<Uri[]> pendingFiles;
     private TakhtiCloudBridge cloud;
 
     @Override public void onCreate(Bundle b) {
@@ -41,13 +49,7 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         notebook = new WebView(this);
         notebook.setBackgroundColor(Color.rgb(246, 243, 234));
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            notebook.setOnApplyWindowInsetsListener((view, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
-            });
-        }
+
         WebSettings w = notebook.getSettings();
         w.setJavaScriptEnabled(true);
         w.setDomStorageEnabled(true);
@@ -79,7 +81,28 @@ public final class MainActivity extends Activity {
                 } catch (IOException e) { return missing(); }
             }
         });
-        setContentView(notebook);
+        notebook.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (pendingFiles != null) pendingFiles.onReceiveValue(null);
+                pendingFiles = callback;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                pick.setType("image/*");
+                try { startActivityForResult(Intent.createChooser(pick, "Add a photo"), PHOTO_REQUEST); }
+                catch (Exception e) { pendingFiles = null; callback.onReceiveValue(null); }
+                return true;
+            }
+        });
+        holder = new FrameLayout(this);
+        holder.setBackgroundColor(Color.rgb(246, 243, 234));
+        holder.addView(notebook, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(holder);
+        ViewCompat.setOnApplyWindowInsetsListener(holder, (view, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(holder);
         notebook.loadUrl(HOME);
     }
     private static boolean isLocal(Uri uri) { return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && (uri.getPort() == -1 || uri.getPort() == 443); }
@@ -87,6 +110,12 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
         if(cloud!=null&&requestCode==TakhtiCloudBridge.CONSENT_REQUEST)cloud.onActivityResult(resultCode,data);
+        if(requestCode==PHOTO_REQUEST&&pendingFiles!=null){
+            Uri[] result=null;
+            try{result=WebChromeClient.FileChooserParams.parseResult(resultCode,data);}catch(Exception ignored){}
+            pendingFiles.onReceiveValue(result);
+            pendingFiles=null;
+        }
     }
     @Override public void onDestroy() { if(cloud!=null)cloud.dispose(); if (notebook != null) notebook.destroy(); super.onDestroy(); }
 }
