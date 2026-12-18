@@ -130,4 +130,4 @@ timingForm.addEventListener('submit',async e=>{e.preventDefault();if(!timingForm
  const ok=await persist();$('cloud-status').textContent=ok?'Reminder times saved on this device.':'Reminder times could not be saved on this device.';
 });
 window.addEventListener('focus',morning);document.addEventListener('visibilitychange',morning);setInterval(morning,60_000);morning();
-if(!standaloneAndroid&&writable)void import('./connections.mjs').then(m=>m.connectNotebook({state,persist,render,autoSave,cancelVision})).then(x=>{cloud=x;}).catch(()=>{});
+if(!standaloneAndroid&&writable)void import('./connections.mjs').then(m=>m.connectNotebook({state,persist,render,autoSave,cancelVision,onStatus:message})).then(x=>{cloud=x;}).catch(()=>{});
