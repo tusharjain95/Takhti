@@ -10,18 +10,27 @@ export function presentInk(strokes){
   return bitmap.toDataURL('image/png');
 }
 // UI owns draft revisions; only commit a result if it still matches the exact revision uploaded.
-export function makeVisionGate({clock=Date.now,fetchImpl=fetch,minimumGap=30_000}={}) {
+// `classify` replaces the server call when the device sorts with the user's own key.
+export function makeVisionGate({clock=Date.now,fetchImpl=fetch,minimumGap=30_000,classify=null}={}) {
  let lastAttempt=-Infinity,unhealthyUntil=0,active=false;
  return async ({ink,idToken,paused=false,current=()=>true})=>{
-   if(paused||!idToken||!ink||!current())return {mode:'off'};
+   if(paused||!ink||!current())return {mode:'off'};
+   if(!classify&&!idToken)return {mode:'off'};
    const now=clock();if(active||now<unhealthyUntil||now-lastAttempt<minimumGap)return {mode:'cooldown'};
    lastAttempt=now;active=true;
    try{
-     const r=await fetchImpl('/api/classify',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${idToken}`},signal:AbortSignal.timeout(10_000),body:JSON.stringify({image:ink})});
-     if(r.status===429){unhealthyUntil=clock()+120_000;return {mode:'rate-limited'};}
-     if(!current())return {mode:'superseded'};
-     if(!r.ok)return {mode:r.status===422?'unclear':r.status===401?'login':'unavailable'};
-     const o=await r.json();return current()?o:{mode:'superseded'};
+     let out;
+     if(classify){
+       out=await classify({ink});
+     }else{
+       const r=await fetchImpl('/api/classify',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${idToken}`},signal:AbortSignal.timeout(10_000),body:JSON.stringify({image:ink})});
+       if(r.status===429){unhealthyUntil=clock()+120_000;return {mode:'rate-limited'};}
+       if(!current())return {mode:'superseded'};
+       if(!r.ok)out={mode:r.status===422?'unclear':r.status===401?'login':'unavailable'};
+       else out=await r.json();
+     }
+     if(out?.mode==='rate-limited')unhealthyUntil=clock()+120_000;
+     return current()?(out||{mode:'unavailable'}):{mode:'superseded'};
    }catch{return {mode:'unavailable'};}finally{active=false;}
  };
 }
