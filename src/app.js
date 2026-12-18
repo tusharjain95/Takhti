@@ -1,6 +1,7 @@
 import {capture,digest,freshState,idleDelay,resume,writingDays} from './model.js';
 import {readState,writeState} from './storage.js';
 import {noteToPdf} from './export.mjs';
+import {escapeText,firstLine,safeHref,sanitizeRich} from './richtext.js';
 const $=id=>document.getElementById(id), ink=$('ink'), caption=$('caption'), status=$('status');
 const captureDialog=$('capture-dialog'), detail=$('entry-dialog'), form=$('capture-form');
 const baseStatus='Saved on this device. AI and Google sync are off.';
@@ -215,8 +216,75 @@ function renderFiles(r){
  }
  $('detail-files-empty').hidden=files.length>0;
 }
-function title(r){return r.title||(r.photo?`Photo ${r.kind}`:`Handwritten ${r.kind}`);}
-function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;renderFiles(r);renderConvert(r);$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();syncSheets();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
+let bodyTimer=0,linkRange=null;
+function bodyRecord(){return state.records.find(r=>r.id===selected);}
+function openBody(r){const box=$('detail-body');box.innerHTML=sanitizeRich(r?.body||'');box.contentEditable=writable?'true':'false';$('rich-toolbar').hidden=!writable;$('link-row').hidden=true;$('link-url').value='';linkRange=null;$('detail-body-hint').textContent=r?.strokes?.length?'The handwriting above stays part of this note. Text and ink both go into the PDF.':'Headings, bold, lists, checklists and links. Everything here goes into the PDF too.';}
+function saveBody(now=false){
+ clearTimeout(bodyTimer);
+ const run=()=>{const r=bodyRecord();if(!r||!writable)return;const clean=sanitizeRich($('detail-body').innerHTML);if((r.body||'')===clean)return;r.body=clean;persist();cloud?.saved(r,{edited:true});render();};
+ if(now)run();else bodyTimer=setTimeout(run,600);
+}
+function syncToolbar(){const bar=$('rich-toolbar');if(!bar||bar.hidden)return;for(const button of bar.querySelectorAll('[data-format]')){const name=button.dataset.format;if(name!=='bold'&&name!=='italic')continue;let on=false;try{on=document.queryCommandState(name);}catch{}button.setAttribute('aria-pressed',String(on));}}
+function inBody(node){return !!node&&$('detail-body').contains(node.nodeType===1?node:node.parentElement);}
+function rememberRange(){const sel=window.getSelection();if(sel&&sel.rangeCount&&inBody(sel.anchorNode))linkRange=sel.getRangeAt(0).cloneRange();}
+document.addEventListener('selectionchange',()=>{if(document.activeElement===$('detail-body')){rememberRange();syncToolbar();}});
+function closestInBody(node,name){let el=node?.nodeType===1?node:node?.parentElement;while(el&&el!==$('detail-body')){if(el.tagName?.toLowerCase()===name)return el;el=el.parentElement;}return null;}
+function toggleCheck(){restoreRange();const sel=window.getSelection();let item=sel?.anchorNode?closestInBody(sel.anchorNode,'li'):null;if(item&&item.classList.contains('check')){item.classList.remove('check');item.removeAttribute('data-checked');return;}if(!item){try{document.execCommand('insertUnorderedList');}catch{}item=closestInBody(window.getSelection()?.anchorNode,'li');}if(!item){try{document.execCommand('insertHTML',false,'<ul><li class="check" data-checked="false"><br></li></ul>');}catch{}return;}item.classList.add('check');item.setAttribute('data-checked','false');}
+function restoreRange(){
+ const sel=window.getSelection();
+ if(linkRange&&inBody(linkRange.startContainer)){sel.removeAllRanges();sel.addRange(linkRange);return true;}
+ return false;
+}
+function applyFormat(name){
+ const box=$('detail-body');if(box.contentEditable!=='true')return;
+ box.focus();
+ restoreRange();
+ try{
+  if(name==='h1')document.execCommand('formatBlock',false,'h1');
+  else if(name==='h2')document.execCommand('formatBlock',false,'h2');
+  else if(name==='bold')document.execCommand('bold');
+  else if(name==='italic')document.execCommand('italic');
+  else if(name==='bullet')document.execCommand('insertUnorderedList');
+  else if(name==='number')document.execCommand('insertOrderedList');
+  else if(name==='check')toggleCheck();
+  else if(name==='link'){rememberRange();$('link-row').hidden=false;$('link-url').focus();return;}
+ }catch{}
+ saveBody();syncToolbar();
+}
+$('rich-toolbar').addEventListener('click',event=>{const button=event.target.closest('[data-format]');if(button)applyFormat(button.dataset.format);});
+$('detail-body').addEventListener('input',()=>{saveBody();syncToolbar();});
+$('detail-body').addEventListener('blur',()=>saveBody(true));
+$('detail-body').addEventListener('paste',event=>{const text=event.clipboardData?.getData('text/plain');if(text===undefined)return;event.preventDefault();try{document.execCommand('insertText',false,text);}catch{}saveBody();});
+$('detail-body').addEventListener('keydown',event=>{
+ if(event.key!=='Enter')return;
+ const current=closestInBody(window.getSelection()?.anchorNode,'li');
+ if(!current||!current.classList.contains('check'))return;
+ requestAnimationFrame(()=>{
+  const next=closestInBody(window.getSelection()?.anchorNode,'li');
+  if(next&&next!==current&&next.classList.contains('check'))next.setAttribute('data-checked','false');
+ });
+});
+$('detail-body').addEventListener('mousedown',event=>{const item=event.target.closest?.('li.check');if(!item)return;const rect=item.getBoundingClientRect();if(event.clientX-rect.left>34)return;event.preventDefault();});
+$('detail-body').addEventListener('click',event=>{const item=event.target.closest?.('li.check');if(!item)return;const rect=item.getBoundingClientRect();if(event.clientX-rect.left>34)return;event.preventDefault();item.setAttribute('data-checked',item.getAttribute('data-checked')==='true'?'false':'true');saveBody(true);});
+detail.addEventListener('close',()=>saveBody(true));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveBody(true);});
+window.addEventListener('pagehide',()=>saveBody(true));
+$('link-add').addEventListener('click',()=>{
+ const url=safeHref($('link-url').value);
+ if(!url){message('Enter a web address, like example.com.',true);return;}
+ $('detail-body').focus();
+ restoreRange();
+ const sel=window.getSelection();
+ try{
+  if(sel&&!sel.isCollapsed)document.execCommand('createLink',false,url);
+  else document.execCommand('insertHTML',false,`<a href="${escapeText(url)}" target="_blank" rel="noreferrer noopener">${escapeText(url.replace(/^https?:\/\//i,''))}</a>`);
+ }catch{}
+ $('link-row').hidden=true;$('link-url').value='';linkRange=null;
+ saveBody(true);
+});
+$('link-remove').addEventListener('click',()=>{$('detail-body').focus();try{document.execCommand('unlink');}catch{}$('link-row').hidden=true;saveBody(true);});
+function title(r){return r.title||firstLine(r.body)||(r.photo?`Photo ${r.kind}`:`Handwritten ${r.kind}`);}
+function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;openBody(r);renderFiles(r);renderConvert(r);$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();syncSheets();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
 new ResizeObserver(()=>{if(detail.open&&selected){const r=state.records.find(r=>r.id===selected);if(r?.strokes.length)draw($('detail-ink'),r.strokes);}}).observe($('detail-ink'));
 $('detail-close').addEventListener('click',()=>detail.close());
 $('convert-note').addEventListener('click',()=>convertTo('note'));
