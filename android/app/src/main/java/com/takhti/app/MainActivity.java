@@ -39,6 +39,8 @@ public final class MainActivity extends Activity {
         MIME.put("png", "image/png"); MIME.put("webmanifest", "application/manifest+json");
     }
     private static final int PHOTO_REQUEST=817;
+    static final int NOTIFICATION_REQUEST=819;
+    private String pendingRecord;
     private WebView notebook;
     private FrameLayout holder;
     private ValueCallback<Uri[]> pendingFiles;
@@ -104,6 +106,32 @@ public final class MainActivity extends Activity {
         });
         ViewCompat.requestApplyInsets(holder);
         notebook.loadUrl(HOME);
+        if(cloud!=null)cloud.attachWindow(this);
+        openFromIntent(getIntent());
+    }
+    private void openFromIntent(Intent intent){
+        if(intent==null)return;
+        String recordId=intent.getStringExtra("recordId");
+        if(recordId==null||recordId.isEmpty())return;
+        pendingRecord=recordId;
+        intent.removeExtra("recordId");
+        if(notebook!=null)notebook.postDelayed(this::deliverPendingRecord,1200);
+    }
+    private void deliverPendingRecord(){
+        String recordId=pendingRecord;
+        if(recordId==null||notebook==null)return;
+        pendingRecord=null;
+        String quoted=recordId.replace("\\","\\\\").replace("'","\\'");
+        notebook.evaluateJavascript("window.takhtiOpenRecord&&window.takhtiOpenRecord('"+quoted+"')",null);
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openFromIntent(intent);
+    }
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(requestCode,permissions,results);
+        if(cloud!=null)cloud.onPermissionResult(requestCode,results);
     }
     private static boolean isLocal(Uri uri) { return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && (uri.getPort() == -1 || uri.getPort() == 443); }
     private static WebResourceResponse missing() { return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, null); }
