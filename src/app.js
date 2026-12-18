@@ -4,18 +4,64 @@ import {noteToPdf} from './export.mjs';
 const $=id=>document.getElementById(id), ink=$('ink'), caption=$('caption'), status=$('status');
 const captureDialog=$('capture-dialog'), detail=$('entry-dialog'), form=$('capture-form');
 const baseStatus='Saved on this device. AI and Google sync are off.';
-let tab='breadcrumb', state=freshState(), active=null, timer, inkFrame=0, flashId=null,saving=Promise.resolve(), view='all', selected=null, lock=null, installPrompt=null, writable=true, cloud=null, draftEpoch=0, visionAllowedForDraft=false;
+let tab='breadcrumb', state=freshState(), active=null, timer, inkFrame=0, flashId=null,saving=Promise.resolve(), view='all', selected=null, lock=null, installPrompt=null, writable=true, cloud=null, draftEpoch=0, visionAllowedForDraft=false, penOnly=false, lastPenAt=0, conversionUndo=null;
 try{const stored=await readState();if(stored?.version===1)state=stored;else if(stored!==undefined)throw Error('Unsupported notebook version');}catch{writable=false;message('Local storage is unavailable. Reload before writing.',true);}
 caption.value=state.text;
 function message(text,warning=false){status.textContent=text;status.classList.toggle('warning',warning);}
 function persist(){if(!writable)return Promise.resolve(false);const snapshot=structuredClone(state);saving=saving.then(()=>writeState(snapshot)).then(()=>true,()=>{message('Could not save on this device. Keep this tab open.',true);return false;});return saving;}
-function draw(canvas,strokes){const {width,height}=canvas.getBoundingClientRect();if(!width||!height)return;const dpr=Math.min(devicePixelRatio||1,3);const w=Math.round(width*dpr), h=Math.round(height*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
- const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);ctx.fillStyle=ctx.strokeStyle='#254637';ctx.lineCap=ctx.lineJoin='round';
- for(const stroke of strokes){const [first,...rest]=stroke;if(!first)continue;if(!rest.length){ctx.beginPath();ctx.arc(first.x*width,first.y*height,1+first.p,0,2*Math.PI);ctx.fill();continue;}
- let prev=first;for(let i=0;i<rest.length;i++){const p=rest[i], next=rest[i+1];ctx.lineWidth=1.15+3.1*Math.pow((p.p+prev.p)/2,.8);ctx.beginPath();const sx=i?(prev.x+p.x)/2:prev.x,sy=i?(prev.y+p.y)/2:prev.y;ctx.moveTo(sx*width,sy*height);if(next)ctx.quadraticCurveTo(p.x*width,p.y*height,(p.x+next.x)/2*width,(p.y+next.y)/2*height);else ctx.lineTo(p.x*width,p.y*height);ctx.stroke();prev=p;}}
+function smoothPoints(points){
+ if(points.length<3)return points;
+ const out=[points[0]];
+ for(let i=1;i<points.length-1;i++){
+  const a=points[i-1],b=points[i],c=points[i+1];
+  out.push({x:(a.x+b.x*2+c.x)/4,y:(a.y+b.y*2+c.y)/4,p:((a.p??.5)+(b.p??.5)*2+(c.p??.5))/4});
+ }
+ out.push(points[points.length-1]);
+ return out;
+}
+function strokeWidths(points){
+ const raw=points.map(p=>1.35+3.4*Math.pow(Math.min(1,Math.max(0,p.p??.5)),.72));
+ const out=raw.slice();
+ for(let i=1;i<raw.length-1;i++)out[i]=(raw[i-1]+raw[i]*2+raw[i+1])/4;
+ return out;
+}
+function draw(canvas,strokes){
+ const rect=canvas.getBoundingClientRect();
+ if(!rect.width||!rect.height)return;
+ const dpr=Math.min(devicePixelRatio||1,3);
+ const w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+ const ctx=canvas.getContext('2d');
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.clearRect(0,0,rect.width,rect.height);
+ ctx.strokeStyle='#254637';ctx.fillStyle='#254637';ctx.lineCap='round';ctx.lineJoin='round';
+ for(const raw of strokes){
+  if(!raw||!raw.length)continue;
+  const pts=smoothPoints(raw.filter(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)));
+  if(!pts.length)continue;
+  const X=p=>p.x*rect.width, Y=p=>p.y*rect.height;
+  if(pts.length===1){ctx.beginPath();ctx.arc(X(pts[0]),Y(pts[0]),1.7,0,2*Math.PI);ctx.fill();continue;}
+  const widths=strokeWidths(pts);
+  for(let i=1;i<pts.length;i++){
+   const prev=pts[i-1],cur=pts[i],next=pts[i+1];
+   ctx.lineWidth=widths[i];
+   ctx.beginPath();
+   ctx.moveTo(X(prev),Y(prev));
+   if(next)ctx.quadraticCurveTo(X(cur),Y(cur),((cur.x+next.x)/2)*rect.width,((cur.y+next.y)/2)*rect.height);
+   else ctx.lineTo(X(cur),Y(cur));
+   ctx.stroke();
+  }
+ }
 }
 function updateInk(){draw(ink,active?[...state.draft,active.points]:state.draft);$('guide').hidden=!!(state.draft.length||active);$('undo').disabled=!state.draft.length||!writable;$('save').disabled=!(state.draft.length||state.text.trim())||!writable;}
 function point(e){const r=ink.getBoundingClientRect();const clamp=x=>Math.max(0,Math.min(1,x));return {x:clamp((e.clientX-r.left)/r.width),y:clamp((e.clientY-r.top)/r.height),p:e.pressure>0?e.pressure:.5};}
+function isPalm(e){
+ if(e.pointerType!=='touch')return false;
+ if(penOnly||(lastPenAt>0&&performance.now()-lastPenAt<1200))return true;
+ const size=Math.max(e.width||0,e.height||0);
+ return size>26||(e.pressure>0.92&&size>16);
+}
+function near(a,b,min){return Math.abs(a.x-b.x)<min&&Math.abs(a.y-b.y)<min;}
 function requestInk(){if(!inkFrame)inkFrame=requestAnimationFrame(()=>{inkFrame=0;updateInk();});}
 function quiet(){clearTimeout(timer);if(writable&&(state.draft.length||state.text.trim())){const epoch=draftEpoch;timer=setTimeout(()=>{
  if(active||epoch!==draftEpoch)return;
@@ -23,6 +69,7 @@ function quiet(){clearTimeout(timer);if(writable&&(state.draft.length||state.tex
  else if(!status.classList.contains('warning'))message('Capture ready. Save it to sort it.');
 },idleDelay);}}
 function cancelVision(){visionAllowedForDraft=false;draftEpoch++;}
+window.addEventListener('takhti:stylus',event=>{if(event.detail?.present)penOnly=true;});
 function finishCapture(record){
  state.records.unshift(record);flashId=record.id;state.draft=[];state.text=caption.value='';clearTimeout(timer);cancelVision();const epoch=draftEpoch;const saved=persist();updateInk();render();cloud?.saved(record);
  if(!status.classList.contains('warning'))message('Saving on this device…');
@@ -33,9 +80,45 @@ function autoSave(result){if(!visionAllowedForDraft||active||!state.draft.length
  catch{message('Could not sort automatically. Your draft is still here.');}
 }
 
-ink.addEventListener('pointerdown',e=>{if(!writable||active||e.button!==0)return;clearTimeout(timer);draftEpoch++;if(!state.draft.length&&!state.text.trim())visionAllowedForDraft=cloud?.visionEnabled()===true;else if(!cloud?.visionEnabled())visionAllowedForDraft=false;if(!status.classList.contains('warning'))message('Writing…');ink.setPointerCapture(e.pointerId);active={id:e.pointerId,points:[point(e)]};updateInk();});
-ink.addEventListener('pointermove',e=>{if(active?.id!==e.pointerId)return;const samples=e.getCoalescedEvents?.();for(const p of samples?.length?samples:[e])active.points.push(point(p));requestInk();});
-function finish(e){if(active?.id!==e.pointerId)return;if(e.type==='pointerup')active.points.push(point(e));state.draft.push(active.points);active=null;persist();updateInk();quiet();}
+ink.addEventListener('pointerdown',e=>{
+ if(!writable||active||e.button!==0)return;
+ if(e.pointerType==='pen'){lastPenAt=performance.now();penOnly=true;}
+ if(isPalm(e)){e.preventDefault();return;}
+ clearTimeout(timer);draftEpoch++;
+ if(!state.draft.length&&!state.text.trim())visionAllowedForDraft=cloud?.visionEnabled()===true;else if(!cloud?.visionEnabled())visionAllowedForDraft=false;
+ if(!status.classList.contains('warning'))message('Writing…');
+ try{ink.setPointerCapture(e.pointerId);}catch{}
+ active={id:e.pointerId,points:[point(e)],startedAt:performance.now(),travel:0};
+ updateInk();
+});
+ink.addEventListener('pointermove',e=>{
+ if(active?.id!==e.pointerId)return;
+ if(e.pointerType==='pen')lastPenAt=performance.now();
+ const samples=e.getCoalescedEvents?.();
+ for(const sample of (samples?.length?samples:[e])){
+  const next=point(sample);
+  const prev=active.points[active.points.length-1];
+  if(prev){
+   if(near(prev,next,.0009))continue;
+   active.travel+=Math.hypot(next.x-prev.x,next.y-prev.y);
+   next.x=prev.x+(next.x-prev.x)*.7;
+   next.y=prev.y+(next.y-prev.y)*.7;
+  }
+  active.points.push(next);
+ }
+ requestInk();
+});
+function finish(e){
+ if(active?.id!==e.pointerId)return;
+ if(e.type==='pointerup')active.points.push(point(e));
+ const stroke=active.points;
+ const duration=performance.now()-(active.startedAt||performance.now());
+ const travel=active.travel||0;
+ const dab=stroke.length===1?duration<220:travel<.004;
+ active=null;
+ if(!dab)state.draft.push(stroke);
+ persist();updateInk();quiet();
+}
 for(const event of ['pointerup','pointercancel','lostpointercapture'])ink.addEventListener(event,finish);
 new ResizeObserver(updateInk).observe(ink);
 caption.disabled=!writable;
@@ -76,6 +159,42 @@ $('photo-input').addEventListener('change',async e=>{
  }catch{message('That photo could not be added.',true);}
 });
 function sizeLabel(bytes){const n=Number(bytes)||0;if(n<1024)return n?`${n} B`:'';if(n<1048576)return `${Math.round(n/1024)} KB`;return `${(n/1048576).toFixed(1)} MB`;}
+function renderConvert(r){
+ const box=$('detail-convert');
+ if(!box)return;
+ const canUndo=!!(conversionUndo&&conversionUndo.id===r?.id);
+ const breadcrumb=!!r&&r.kind==='breadcrumb';
+ box.hidden=!(breadcrumb||canUndo);
+ $('detail-convert-hint').hidden=!breadcrumb;
+ $('convert-note').hidden=!breadcrumb;
+ $('convert-task').hidden=!breadcrumb;
+ $('convert-due').hidden=true;
+ $('convert-undo').hidden=!canUndo;
+}
+function convertTo(kind,due=''){
+ const r=state.records.find(x=>x.id===selected);
+ if(!r||!writable)return;
+ conversionUndo={id:r.id,kind:r.kind,due:r.due||'',taskTime:r.taskTime||''};
+ r.kind=kind;
+ if(kind==='task'){
+  r.due=due;
+  r.taskTime=state.timing?.taskTime||'';
+ }else{
+  r.due='';r.taskTime='';
+ }
+ persist();cloud?.saved(r);render();open(r);
+ message(kind==='task'?'Breadcrumb is now a task.':'Breadcrumb is now a note.');
+}
+function undoConvert(){
+ const saved=conversionUndo;
+ if(!saved)return;
+ const r=state.records.find(x=>x.id===saved.id);
+ if(!r)return;
+ r.kind=saved.kind;r.due=saved.due;r.taskTime=saved.taskTime;
+ conversionUndo=null;
+ persist();cloud?.saved(r,{edited:true});render();open(r);
+ message('Back to a breadcrumb.');
+}
 function renderFiles(r){
  const list=$('detail-files');if(!list)return;
  const files=Array.isArray(r?.attachments)?r.attachments:[];
@@ -97,9 +216,17 @@ function renderFiles(r){
  $('detail-files-empty').hidden=files.length>0;
 }
 function title(r){return r.title||(r.photo?`Photo ${r.kind}`:`Handwritten ${r.kind}`);}
-function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;renderFiles(r);$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();syncSheets();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
+function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;renderFiles(r);renderConvert(r);$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();syncSheets();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
 new ResizeObserver(()=>{if(detail.open&&selected){const r=state.records.find(r=>r.id===selected);if(r?.strokes.length)draw($('detail-ink'),r.strokes);}}).observe($('detail-ink'));
 $('detail-close').addEventListener('click',()=>detail.close());
+$('convert-note').addEventListener('click',()=>convertTo('note'));
+$('convert-task').addEventListener('click',()=>{$('convert-due').hidden=false;const input=$('convert-date');if(input){input.value='';input.focus();}});
+$('convert-task-save').addEventListener('click',()=>{
+ const due=$('convert-date').value;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(due)){message('Choose a date for the task.',true);return;}
+ convertTo('task',due);
+});
+$('convert-undo').addEventListener('click',()=>undoConvert());
 $('detail-add-files').addEventListener('click',async()=>{
  const r=state.records.find(x=>x.id===selected);if(!r)return;
  if(!cloud?.attachTo){message('Files need Google Drive. Connect it in Settings.',true);return;}
