@@ -75,7 +75,17 @@ $('install').addEventListener('click',async()=>{if(!installPrompt)return;await i
 window.addEventListener('appinstalled',()=>{$('install').hidden=true;});
 const standaloneAndroid=location.hostname==='appassets.androidplatform.net';
 if(standaloneAndroid){$('awake').hidden=true;$('privacy-link').hidden=true;}
-if('serviceWorker' in navigator&&!standaloneAndroid)navigator.serviceWorker.register('/sw.js').catch(()=>{if(!status.classList.contains('warning'))message('Offline app setup unavailable in this browser.');});
+let reloading=false;
+if('serviceWorker' in navigator&&!standaloneAndroid){
+ const showUpdate=()=>{const b=$('update');if(b)b.hidden=false;};
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading){reloading=false;location.reload();}});
+ navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(reg=>{
+  if(reg.waiting)showUpdate();
+  reg.addEventListener('updatefound',()=>{const w=reg.installing;if(!w)return;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)showUpdate();});});
+  void reg.update().catch(()=>{});
+ }).catch(()=>{if(!status.classList.contains('warning'))message('Offline app setup unavailable in this browser.');});
+ $('update').addEventListener('click',async()=>{const reg=await navigator.serviceWorker.getRegistration();if(reg?.waiting){reloading=true;reg.waiting.postMessage({type:'SKIP_WAITING'});}else location.reload();});
+}
 updateInk();render();awakeLabel();void keepAwake();
 state.timing??={digestTime:'',taskTime:'',lead:''};
 const timingForm=$('timing-form');
