@@ -85,7 +85,9 @@ test('an old note with only a caption still opens and keeps its text',async({pag
   await expect(page.locator('#detail-body')).toHaveText('');
   await page.locator('#detail-body').click();
   await page.keyboard.type('Next step is the outline.');
+  await expect(page.locator('#detail-body')).toContainText('Next step is the outline.');
   await page.getByRole('button',{name:'Close'}).click();
+  await page.waitForTimeout(400);
   await page.reload();
   await page.locator('#records .entry').first().click();
   await expect(page.locator('#detail-title')).toHaveText('Picked up the draft');
