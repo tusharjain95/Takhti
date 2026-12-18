@@ -11,7 +11,8 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
  const cache=state.cloud;
  const notify=text=>{$('cloud-status').textContent=text;};
  let google=null,config=null,driveLinked=false,canSchedule=false,busy=false,safeToMakeCalendar=false;
- let visionEpoch=-1,aiKey=false,visionChoice=null,driveOk=false,calendarOk=false,stateTimer=0;
+ let visionEpoch=-1,aiKey=false,visionChoice=null,driveOk=false,calendarOk=false,stateTimer=0,alertState=null;
+ const alerts=files?.notify||null;
  const gate=makeVisionGate(ai?{classify:ai.classify}:{});
  const keyPanel=$('ai-key-panel'),keyForm=$('ai-key-form'),keyState=$('ai-key-state'),keyRemove=$('ai-key-remove'),aiNote=$('ai-off-note');
  function visionEnabled(){return !!$('auto-vision')?.checked&&(ai?aiKey:!!(config?.aiAvailable&&google?.idToken));}
@@ -122,6 +123,42 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   }
   finally{refreshSoon();}
  }
+ function paintAlerts(){
+  const line=$('alert-state'),button=$('alert-fix');
+  if(!line||!button)return;
+  if(!alerts){line.hidden=true;button.hidden=true;return;}
+  line.hidden=false;
+  if(alertState?.granted){line.textContent='Phone alerts are on for dated tasks.';button.hidden=true;return;}
+  line.textContent=alertState?.askable?'Phone alerts are off. Android is blocking Takhti notifications.':'Phone alerts are off. Turn notifications for Takhti on in Android settings.';
+  button.hidden=false;
+  button.textContent=alertState?.askable?'Allow notifications':'Open Android settings';
+ }
+ async function refreshAlerts(){
+  if(!alerts){paintAlerts();return;}
+  try{alertState=await alerts.status();}catch{alertState={granted:false,askable:false};}
+  paintAlerts();
+ }
+ async function askAlerts(){
+  if(!alerts)return null;
+  try{alertState=await alerts.ask();}catch{}
+  paintAlerts();
+  return alertState;
+ }
+ function reminderAt(record){
+  const time=record?.taskTime||state.timing?.taskTime;
+  const lead=Number(state.timing?.lead);
+  if(!record?.due||!time||!Number.isFinite(lead))return 0;
+  const start=Date.parse(`${record.due}T${time}:00+05:30`);
+  return Number.isFinite(start)?start-lead*60000:0;
+ }
+ async function syncReminder(record){
+  if(!alerts||!record)return;
+  try{
+   const at=reminderAt(record);
+   if(record.kind==='task'&&!record.done&&at>Date.now())await alerts.set({id:record.id,title:record.title||'Takhti task',at});
+   else await alerts.cancel({id:record.id});
+  }catch{}
+ }
  async function pickWebFiles(){
   return new Promise(resolve=>{
    const input=document.createElement('input');
@@ -194,6 +231,9 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   notify(`Photo sorted as a ${record.kind}.`);
   return true;
  }
+ if(files?.stylus)Promise.resolve(files.stylus()).then(present=>{if(present)window.dispatchEvent(new CustomEvent('takhti:stylus',{detail:{present:true}}));}).catch(()=>{});
+ void refreshAlerts();
+ $('alert-fix')?.addEventListener('click',()=>{if(alertState?.askable)void askAlerts();else void alerts?.settings();});
  await readKey();
  paintAi();
  keyForm?.addEventListener('submit',async e=>{
@@ -241,7 +281,9 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
  function local(){return {saved:r=>recordRevision(r),idle:()=>{},visionEnabled:()=>visionEnabled(),sortPhoto:sortRecord,aiOffMessage:()=>aiOffMessage()};}
  return {saved(r,{edited=false}={}){
   recordRevision(r);if(driveLinked)void flush();
-  if(edited||r.kind!=='task'||!r.due)return;
+  if(edited||r.kind!=='task'||!r.due){if(r.kind==='task'&&r.done)void syncReminder(r);return;}
+  void syncReminder(r);
+  if(alerts&&alertState&&!alertState.granted&&alertState.askable)void askAlerts();
   if(!canSchedule||!cache.calendarId||!google?.accessToken){notify('Task saved. Connect Calendar so dated tasks reach your calendar.');refreshSoon();return;}
   const chosen=r.taskTime||state.timing.taskTime, lead=state.timing.lead;
   if(!chosen||lead===''){notify('Task saved. Set the time and reminder first to schedule future captures.');return;}
@@ -257,9 +299,10 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   cache.revisions[id]=tombstone;cache.outbox=cache.outbox.filter(r=>r.record.id!==id);cache.outbox.push(tombstone);
   persist();render();
   if(driveLinked)await flush();
+  if(alerts)void alerts.cancel({id});
   notify(driveLinked?'Deleted. Other devices drop it on its next sync.':'Deleted from this device.');
  },summary:()=>summary(),
- visionEnabled:()=>visionEnabled(),aiOffMessage:()=>aiOffMessage(),refreshState:()=>refreshState(),attachTo,openAttachment,sharePdf,filesAvailable:()=>!!(driveLinked&&google?.accessToken),
+ visionEnabled:()=>visionEnabled(),aiOffMessage:()=>aiOffMessage(),refreshState:()=>refreshState(),attachTo,openAttachment,sharePdf,filesAvailable:()=>!!(driveLinked&&google?.accessToken),refreshAlerts,askAlerts,syncReminder,
  async idle({strokes,epoch,current}){
   if(!visionEnabled()||!strokes.length||epoch===visionEpoch||!current())return;
   visionEpoch=epoch;const ink=presentInk(strokes);const result=await gate({ink,idToken:google?.idToken,current:()=>current()&&visionEnabled()});
@@ -269,4 +312,4 @@ export async function connectNotebook({state,persist,render,autoSave,cancelVisio
   else if(result.mode==='rate-limited'||result.mode==='cooldown')notify('Auto-sort is taking a break. Your draft is saved here; you can sort it manually.');
   else if(!['superseded','off'].includes(result.mode))notify('Auto-sort couldn’t read this capture. Your draft is still here.');
  }};
- }
+}
