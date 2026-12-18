@@ -1,6 +1,6 @@
 // Turns a saved note into PDF pages drawn on a canvas: text, handwriting, photo and file list.
 import {makePdf,bytesToBase64} from './pdf.mjs';
-import {blocks,firstLine} from './richtext.js';
+import {blocks,firstLine} from './rich.js';
 
 const W=1240,H=1754,M=90,BODY=31,LEAD=46;
 const FONT='-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari",system-ui,sans-serif';
