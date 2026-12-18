@@ -1,5 +1,6 @@
 import {capture,digest,freshState,idleDelay,resume,writingDays} from './model.js';
 import {readState,writeState} from './storage.js';
+import {noteToPdf} from './export.mjs';
 const $=id=>document.getElementById(id), ink=$('ink'), caption=$('caption'), status=$('status');
 const captureDialog=$('capture-dialog'), detail=$('entry-dialog'), form=$('capture-form');
 const baseStatus='Saved on this device. AI and Google sync are off.';
@@ -74,10 +75,52 @@ $('photo-input').addEventListener('change',async e=>{
   if(!sorted&&!status.classList.contains('warning'))message(cloud?.aiOffMessage?.()||'Photo saved in the Inbox. Sort it by hand if you like.');
  }catch{message('That photo could not be added.',true);}
 });
+function sizeLabel(bytes){const n=Number(bytes)||0;if(n<1024)return n?`${n} B`:'';if(n<1048576)return `${Math.round(n/1024)} KB`;return `${(n/1048576).toFixed(1)} MB`;}
+function renderFiles(r){
+ const list=$('detail-files');if(!list)return;
+ const files=Array.isArray(r?.attachments)?r.attachments:[];
+ list.replaceChildren();
+ for(const file of files){
+  const row=document.createElement('button');row.type='button';row.className='file-row';
+  const name=document.createElement('span');name.textContent=file.name||'File';
+  const meta=document.createElement('small');
+  const kind=String(file.mime||'').split('/').pop();
+  meta.textContent=[kind,sizeLabel(file.size)].filter(Boolean).join(' · ')||'Saved with this note';
+  row.append(name,meta);
+  row.onclick=async()=>{
+   if(!status.classList.contains('warning'))message('Opening…');
+   const out=await cloud?.openAttachment?.(file);
+   if(out&&!out.ok&&!status.classList.contains('warning'))message(out.message||'That file could not be opened.',true);
+  };
+  list.append(row);
+ }
+ $('detail-files-empty').hidden=files.length>0;
+}
 function title(r){return r.title||(r.photo?`Photo ${r.kind}`:`Handwritten ${r.kind}`);}
-function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();syncSheets();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
+function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;renderFiles(r);$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();syncSheets();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
 new ResizeObserver(()=>{if(detail.open&&selected){const r=state.records.find(r=>r.id===selected);if(r?.strokes.length)draw($('detail-ink'),r.strokes);}}).observe($('detail-ink'));
 $('detail-close').addEventListener('click',()=>detail.close());
+$('detail-add-files').addEventListener('click',async()=>{
+ const r=state.records.find(x=>x.id===selected);if(!r)return;
+ if(!cloud?.attachTo){message('Files need Google Drive. Connect it in Settings.',true);return;}
+ message('Adding files…');
+ const out=await cloud.attachTo(r);
+ if(!out?.ok){if(out?.message)message(out.message,true);else message('No files were added.');renderFiles(r);return;}
+ renderFiles(r);render();
+ message(out.failed?`${out.added} file${out.added===1?'':'s'} saved; ${out.failed} could not be added.`:`${out.added} file${out.added===1?'':'s'} saved with this note.`);
+});
+$('detail-export').addEventListener('click',async()=>{
+ const r=state.records.find(x=>x.id===selected);if(!r)return;
+ const button=$('detail-export');if(button.disabled)return;
+ button.disabled=true;message('Building the PDF…');
+ try{
+  const pdf=await noteToPdf(r,{title:title(r)});
+  const out=await cloud?.sharePdf?.(r,pdf.base64);
+  if(out&&!out.ok&&!status.classList.contains('warning'))message(out.message||'The PDF could not be shared.',true);
+  else if(!status.classList.contains('warning'))message('PDF ready to share.');
+ }catch{if(!status.classList.contains('warning'))message('The PDF could not be built.',true);}
+ finally{button.disabled=false;}
+});
 $('detail-delete').addEventListener('click',async()=>{const r=state.records.find(r=>r.id===selected);if(!r||!writable)return;detail.close();if(cloud?.remove)await cloud.remove(r.id);else{state.records=state.records.filter(x=>x.id!==r.id);persist();render();message('Deleted from this device.');}});
 $('detail-done').addEventListener('click',()=>{const r=state.records.find(r=>r.id===selected);if(!r||!writable)return;r.done=!r.done;persist();cloud?.saved(r,{edited:true});render();detail.close();});
 $('resume').addEventListener('click',()=>{const r=resume(state.records);if(r)open(r);else if(!status.classList.contains('warning'))message('No open breadcrumb yet. Save where you left off as a breadcrumb.');});
