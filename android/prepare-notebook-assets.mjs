@@ -10,5 +10,5 @@ const edit=async(file,operations)=>{
 };
 await cp(new URL('./native-assets/native-cloud.mjs',import.meta.url),resolve(out,'native-cloud.mjs'));
 await edit('app.js',[["if(!standaloneAndroid&&writable)","if(writable)"]]);
-await edit('connections.mjs',[["import {makeGoogleClient,sessionRemembered} from './cloud-client.mjs';","import {makeGoogleClient,nativeFetch,sessionRemembered} from './native-cloud.mjs';"],["makeVisionGate()","makeVisionGate({fetchImpl:nativeFetch})"],["await fetch('/api/features'","await nativeFetch('/api/features'"]]);
+await edit('connections.mjs',[["import {makeGoogleClient,sessionRemembered} from './cloud-client.mjs';","import {makeGoogleClient,nativeFetch,sessionRemembered} from './native-cloud.mjs';"],["const nativeAi=null; // TAKHTI_NATIVE_AI","import * as nativeAiModule from './native-cloud.mjs';\nconst nativeAi={classify:nativeAiModule.aiClassify,status:nativeAiModule.aiKeyStatus,save:nativeAiModule.aiKeySave,clear:nativeAiModule.aiKeyClear};"],["makeVisionGate(ai?{classify:ai.classify}:{})","makeVisionGate(ai?{classify:ai.classify,fetchImpl:nativeFetch}:{fetchImpl:nativeFetch})"],["await fetch('/api/features'","await nativeFetch('/api/features'"]]);
 await edit('google-records.mjs',[["const DRIVE=","import {nativeFetch} from './native-cloud.mjs';\nconst DRIVE="],["fetchImpl=fetch","fetchImpl=nativeFetch"]]);
