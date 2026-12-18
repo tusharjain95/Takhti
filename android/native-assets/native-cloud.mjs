@@ -91,3 +91,18 @@ export async function stylusPresent(){
   return !!JSON.parse(r.body||'{}').present;
  }catch{return false;}
 }
+export async function notifyStatus(){
+ try{const r=await invoke('notify-status',{},8000);return JSON.parse(r.body||'{}');}catch{return {granted:false,askable:false};}
+}
+export async function notifyAsk(){
+ try{const r=await invoke('notify-ask',{},120000);return JSON.parse(r.body||'{}');}catch{return {granted:false};}
+}
+export async function notifySettings(){
+ try{await invoke('notify-settings',{},10000);return true;}catch{return false;}
+}
+export async function reminderSet({id,title,at}){
+ try{const r=await invoke('reminder-set',{id:String(id),title:String(title||'Takhti task'),at:Number(at)||0},10000);return JSON.parse(r.body||'{}');}catch{return {scheduled:false};}
+}
+export async function reminderCancel({id}){
+ try{await invoke('reminder-cancel',{id:String(id)},10000);return true;}catch{return false;}
+}
