@@ -3,6 +3,9 @@ package com.takhti.app;
 import android.accounts.Account;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import androidx.security.crypto.EncryptedSharedPreferences;
+import androidx.security.crypto.MasterKey;
 import android.os.CancellationSignal;
 import androidx.credentials.Credential;
 import androidx.credentials.CredentialManager;
@@ -39,6 +42,8 @@ final class TakhtiCloudBridge {
     static final String DRIVE="https://www.googleapis.com/auth/drive.appdata";
     static final String CALENDAR="https://www.googleapis.com/auth/calendar.app.created";
     static final int MAX_BODY=1_100_000, MAX_RESPONSE=1_300_000;
+    static final String PREFS="takhti-session", ACCOUNT="account";
+    SharedPreferences store;
     final Activity device;
     final ThreadPoolExecutor io=new ThreadPoolExecutor(2,3,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(24));
     volatile String ownerToken, workspaceToken, ownerAccount, webClientId;
@@ -47,7 +52,16 @@ final class TakhtiCloudBridge {
     String consentId;
     boolean consentInProgress, consentCalendar, loginInProgress;
     CancellationSignal credentialCancellation;
-    TakhtiCloudBridge(Activity device){this.device=device;}
+    TakhtiCloudBridge(Activity device){this.device=device;store=openStore();}
+    private SharedPreferences openStore(){
+        try{
+            MasterKey key=new MasterKey.Builder(device).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
+            return EncryptedSharedPreferences.create(device,PREFS,key,EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+        }catch(Exception e){return null;}
+    }
+    private void remember(String account){try{if(store!=null)store.edit().putString(ACCOUNT,account).apply();}catch(Exception ignored){}}
+    private String remembered(){try{return store==null?null:store.getString(ACCOUNT,null);}catch(Exception e){return null;}}
+    private void forget(){try{if(store!=null)store.edit().remove(ACCOUNT).apply();}catch(Exception ignored){}}
 
     void receive(String text,JavaScriptReplyProxy reply){
         if(text==null||text.length()>MAX_BODY)return;
@@ -58,7 +72,8 @@ final class TakhtiCloudBridge {
                 case "request": request(r,id,reply); break;
                 case "login": login(id,reply); break;
                 case "connect": consent(r.optBoolean("calendar"),id,reply); break;
-                case "logout": clear(); done(reply,id,200,"{}"); break;
+                case "logout": forget(); clear(); done(reply,id,200,"{}"); break;
+                case "restore": restore(id,reply); break;
                 default: done(reply,id,400,"{}");
             }
         }catch(Exception ignored){}
@@ -96,13 +111,34 @@ final class TakhtiCloudBridge {
                     GoogleIdTokenCredential g=GoogleIdTokenCredential.createFrom(c.getData());
                     String token=g.getIdToken(), account=g.getId();
                     background(()->{
-                        try{Reply checked=session(token,null);if(checked.status==200&&started==generation){ownerToken=token;ownerAccount=account;done(reply,id,200,"{}");}else done(reply,id,403,"{}");}
+                        try{Reply checked=session(token,null);if(checked.status==200&&started==generation){ownerToken=token;ownerAccount=account;remember(account);done(reply,id,200,"{}");}else done(reply,id,403,"{}");}
                         catch(Exception e){done(reply,id,503,"{}");}
                     },reply,id);
                 }catch(Exception e){done(reply,id,401,"{}");}
             }
             @Override public void onError(GetCredentialException e){loginInProgress=false;done(reply,id,401,"{}");}
         });
+    }
+    void restore(String id,JavaScriptReplyProxy reply){
+        final String account=remembered();
+        if(account==null||ownerToken!=null){done(reply,id,200,ownerToken==null?"{}":"{\"linked\":"+(workspaceToken!=null)+",\"calendar\":"+(workspaceToken!=null)+"}");return;}
+        int started=generation;
+        background(()->{
+            try{
+                List<Scope> scopes=Arrays.asList(new Scope("openid"),new Scope("https://www.googleapis.com/auth/userinfo.email"),new Scope(DRIVE),new Scope(CALENDAR));
+                AuthorizationRequest req=new AuthorizationRequest.Builder().setAccount(new Account(account,"com.google")).setRequestedScopes(scopes).build();
+                AuthorizationResult out=com.google.android.gms.tasks.Tasks.await(Identity.getAuthorizationClient(device).authorize(req),20,TimeUnit.SECONDS);
+                if(out.hasResolution()||out.getAccessToken()==null||started!=generation){done(reply,id,200,"{}");return;}
+                boolean calendar=out.getGrantedScopes().contains(CALENDAR);
+                Reply checked=session(null,out.getAccessToken());
+                if(checked.status!=200){done(reply,id,200,"{}");return;}
+                device.runOnUiThread(()->{
+                    if(started!=generation)return;
+                    ownerToken="restored";ownerAccount=account;workspaceToken=out.getAccessToken();
+                    done(reply,id,200,"{\"linked\":true,\"calendar\":"+calendar+"}");
+                });
+            }catch(Exception e){done(reply,id,200,"{}");}
+        },reply,id);
     }
     void consent(boolean calendar,String id,JavaScriptReplyProxy reply){
         if(ownerToken==null||ownerAccount==null){done(reply,id,401,"{}");return;}
