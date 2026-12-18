@@ -51,9 +51,10 @@ form.addEventListener('submit',e=>{e.preventDefault();const fields=new FormData(
  if(captureDialog.open)captureDialog.close();finishCapture(saved);
  }catch(err){captureDialog.close();message(err.message,true);}});
 function title(r){return r.title||`Handwritten ${r.kind}`;}
-function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;$('detail-done').hidden=!writable||r.kind==='note';$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
+function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
 new ResizeObserver(()=>{if(detail.open&&selected){const r=state.records.find(r=>r.id===selected);if(r?.strokes.length)draw($('detail-ink'),r.strokes);}}).observe($('detail-ink'));
 $('detail-close').addEventListener('click',()=>detail.close());
+$('detail-delete').addEventListener('click',async()=>{const r=state.records.find(r=>r.id===selected);if(!r||!writable)return;detail.close();if(cloud?.remove)await cloud.remove(r.id);else{state.records=state.records.filter(x=>x.id!==r.id);persist();render();message('Deleted from this device.');}});
 $('detail-done').addEventListener('click',()=>{const r=state.records.find(r=>r.id===selected);if(!r||!writable)return;r.done=!r.done;persist();cloud?.saved(r,{edited:true});render();detail.close();});
 $('resume').addEventListener('click',()=>{const r=resume(state.records);if(r)open(r);else if(!status.classList.contains('warning'))message('No open breadcrumb yet. Save where you left off as a breadcrumb.');});
 function entry(r){const b=document.createElement('button');b.className='entry';b.dataset.kind=r.kind;if(r.id===flashId)b.classList.add('new-entry');b.textContent=title(r);const sub=document.createElement('small');sub.textContent=[r.kind,r.due&&`due ${r.due}`,r.done&&'done'].filter(Boolean).join(' · ');b.append(sub);b.onclick=()=>open(r);return b;}
@@ -92,4 +93,3 @@ timingForm.addEventListener('submit',async e=>{e.preventDefault();if(!timingForm
 });
 window.addEventListener('focus',morning);document.addEventListener('visibilitychange',morning);setInterval(morning,60_000);morning();
 if(!standaloneAndroid&&writable)void import('./connections.mjs').then(m=>m.connectNotebook({state,persist,render,autoSave,cancelVision})).then(x=>{cloud=x;}).catch(()=>{});
-
