@@ -20,6 +20,6 @@ try{
  await p.getByLabel('Auto-sort new ink for this session').check();await p.locator('#ink').scrollIntoViewIfNeeded();const pos=await p.locator('#ink').boundingBox();await p.mouse.move(pos.x+35,pos.y+35);await p.mouse.down();await p.mouse.move(pos.x+100,pos.y+65,{steps:5});await p.mouse.up();
  await p.getByRole('button',{name:'Pick up here breadcrumb'}).waitFor({timeout:7000});const seen=await p.evaluate(()=>window.testEvents);
  assert.equal(seen.filter(x=>x.url==='/api/classify').length,1);assert(seen.every(x=>!x.url||x.url.startsWith('/api/')||x.url.startsWith('https://www.googleapis.com/')));
- await p.locator('#takhti-settings').scrollIntoViewIfNeeded();await p.screenshot({path:'/downloads/Takhti-Native-Integration-Preview.png'});
+ if(process.env.TAKHTI_PREVIEW){await p.locator('#takhti-settings').scrollIntoViewIfNeeded();await p.screenshot({path:process.env.TAKHTI_PREVIEW});}
  console.log('Packaged Android web assets: native sign-in, Drive revision upload and auto-sort wired; test used simulated native replies, no Google account or Gemini request.');
 }catch(e){console.log(await p.evaluate(()=>({events:window.testEvents,status:document.getElementById("status")?.textContent,cloud:document.getElementById("cloud-status")?.textContent,entries:document.getElementById("records")?.textContent})));throw e;}finally{await b.close();}
