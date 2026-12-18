@@ -7,3 +7,25 @@ body{background:radial-gradient(ellipse at 80% 0,#e8ebdf 0,transparent 45%),var(
 .connections{margin-top:14px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);font-size:.88rem}.connections summary{font-weight:700;cursor:pointer}.connections section,.connections form{border-top:1px solid var(--line);margin-top:.8rem;padding-top:.6rem}.connections h3{margin:.2rem 0}.connections p{margin:.4rem 0;color:var(--muted)}.connections label{display:inline-flex;align-items:center;gap:.35rem;margin:.4rem .5rem .4rem 0}.connections input:not([type=checkbox]){min-width:4rem;max-width:9rem;padding:.2rem;border:1px solid var(--line);border-radius:.4rem}.connections button{margin:.3rem .25rem .15rem 0}.connections a,.privacy a{color:var(--green)}.privacy{padding-top:1.8rem;max-width:680px}.privacy h1{margin:1rem 0}.privacy h2{margin-top:1.35rem}
 
 #detail-delete{color:#8a2c2c}
+
+#cloud-panel{display:grid;gap:12px}
+#google-login{display:flex;flex-wrap:wrap;align-items:flex-start;min-height:0;max-width:100%}
+#google-login>div{min-height:0!important;max-width:100%}
+#google-login iframe{max-width:100%}
+#cloud-buttons{display:flex;flex-wrap:wrap;gap:8px}
+
+body{padding-top:env(safe-area-inset-top,0px);padding-right:env(safe-area-inset-right,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px)}
+.focus-mode .board{padding:calc(env(safe-area-inset-top,0px) + 60px) env(safe-area-inset-right,0px) calc(env(safe-area-inset-bottom,0px) + 12px) env(safe-area-inset-left,0px)}
+.focus-mode .boardbar{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 12px);left:calc(env(safe-area-inset-left,0px) + 12px);z-index:6;display:flex;justify-content:flex-end;background:transparent;border:0;pointer-events:none}
+.focus-mode .boardbar>*{pointer-events:auto}
+.focus-mode #focus{min-height:44px;padding:.6rem 1rem;box-shadow:0 4px 14px #1b382b26}
+#google-login{min-height:0}
+#google-login>div{min-height:0!important}
+
+#photo-btn{margin-right:8px}
+.tabs{display:flex;gap:6px;margin:10px 0 4px;flex-wrap:wrap}
+.tabs button[aria-pressed=true]{background:var(--soft);border-color:#afbdb0}
+.tab-add{margin:6px 0 2px}
+.entry .thumb{display:block;width:100%;max-width:220px;border-radius:8px;margin-top:8px;border:1px solid var(--line)}
+#detail-photo-wrap{margin:10px 0 0}
+#detail-photo{display:block;max-width:100%;border-radius:10px;border:1px solid var(--line)}
