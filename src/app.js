@@ -3,7 +3,7 @@ import {readState,writeState} from './storage.js';
 const $=id=>document.getElementById(id), ink=$('ink'), caption=$('caption'), status=$('status');
 const captureDialog=$('capture-dialog'), detail=$('entry-dialog'), form=$('capture-form');
 const baseStatus='Saved on this device. AI and Google sync are off.';
-let state=freshState(), active=null, timer, inkFrame=0, flashId=null,saving=Promise.resolve(), view='all', selected=null, lock=null, installPrompt=null, writable=true, cloud=null, draftEpoch=0, visionAllowedForDraft=false;
+let tab='breadcrumb', state=freshState(), active=null, timer, inkFrame=0, flashId=null,saving=Promise.resolve(), view='all', selected=null, lock=null, installPrompt=null, writable=true, cloud=null, draftEpoch=0, visionAllowedForDraft=false;
 try{const stored=await readState();if(stored?.version===1)state=stored;else if(stored!==undefined)throw Error('Unsupported notebook version');}catch{writable=false;message('Local storage is unavailable. Reload before writing.',true);}
 caption.value=state.text;
 function message(text,warning=false){status.textContent=text;status.classList.toggle('warning',warning);}
@@ -43,26 +43,54 @@ $('undo').addEventListener('click',()=>{draftEpoch++;state.draft.pop();persist()
 function focusMode(on){document.body.classList.toggle('focus-mode',on);$('focus').setAttribute('aria-pressed',String(on));$('focus').textContent=on?'Exit focus':'Focus';}
 $('focus').addEventListener('click',()=>focusMode(!document.body.classList.contains('focus-mode')));
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!captureDialog.open&&!detail.open)focusMode(false);});
-$('save').addEventListener('click',()=>{form.reset();$('due-row').hidden=true;cancelVision();captureDialog.showModal();});
+function openCapture(kind){form.reset();if(kind){const radio=[...form.querySelectorAll('input[name=kind]')].find(r=>r.value===kind);if(radio)radio.checked=true;}$('due-row').hidden=(new FormData(form).get('kind')||'note')!=='task';cancelVision();captureDialog.showModal();}
+$('save').addEventListener('click',()=>openCapture());
 $('cancel').addEventListener('click',()=>captureDialog.close());
 form.addEventListener('change',()=>{$('due-row').hidden=new FormData(form).get('kind')!=='task';});
 form.addEventListener('submit',e=>{e.preventDefault();const fields=new FormData(form);try{
  const saved=capture({kind:fields.get('kind'),text:state.text,strokes:state.draft,due:fields.get('kind')==='task'?fields.get('due'):'',taskTime:fields.get('kind')==='task'?fields.get('task-time'):''});
  if(captureDialog.open)captureDialog.close();finishCapture(saved);
  }catch(err){captureDialog.close();message(err.message,true);}});
-function title(r){return r.title||`Handwritten ${r.kind}`;}
-function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
+async function shrinkPhoto(file){const bitmap=await createImageBitmap(file);const scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));const w=Math.max(1,Math.round(bitmap.width*scale)),h=Math.max(1,Math.round(bitmap.height*scale));const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bitmap,0,0,w,h);bitmap.close?.();return c.toDataURL('image/jpeg',.82);}
+$('photo-btn').addEventListener('click',()=>{if(!writable)return;$('photo-input').value='';$('photo-input').click();});
+$('photo-input').addEventListener('change',async e=>{
+ const file=e.target.files?.[0];if(!file)return;
+ if(!file.type.startsWith('image/')){message('That file is not a picture.',true);return;}
+ if(!status.classList.contains('warning'))message('Adding your photo…');
+ try{
+  const photo=await shrinkPhoto(file);
+  const saved=capture({kind:'note',text:'',strokes:[],photo});
+  saved.unsorted=true;
+  state.records.unshift(saved);flashId=saved.id;persist();render();
+  if(!status.classList.contains('warning'))message('Photo added to the Inbox. Sorting it now…');
+  const sorted=await cloud?.sortPhoto?.(saved);
+  if(sorted)render();
+  if(!sorted&&!status.classList.contains('warning'))message('Photo saved in the Inbox. Sort it by hand if you like.');
+ }catch{message('That photo could not be added.',true);}
+});
+function title(r){return r.title||(r.photo?`Photo ${r.kind}`:`Handwritten ${r.kind}`);}
+function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
 new ResizeObserver(()=>{if(detail.open&&selected){const r=state.records.find(r=>r.id===selected);if(r?.strokes.length)draw($('detail-ink'),r.strokes);}}).observe($('detail-ink'));
 $('detail-close').addEventListener('click',()=>detail.close());
 $('detail-delete').addEventListener('click',async()=>{const r=state.records.find(r=>r.id===selected);if(!r||!writable)return;detail.close();if(cloud?.remove)await cloud.remove(r.id);else{state.records=state.records.filter(x=>x.id!==r.id);persist();render();message('Deleted from this device.');}});
 $('detail-done').addEventListener('click',()=>{const r=state.records.find(r=>r.id===selected);if(!r||!writable)return;r.done=!r.done;persist();cloud?.saved(r,{edited:true});render();detail.close();});
 $('resume').addEventListener('click',()=>{const r=resume(state.records);if(r)open(r);else if(!status.classList.contains('warning'))message('No open breadcrumb yet. Save where you left off as a breadcrumb.');});
-function entry(r){const b=document.createElement('button');b.className='entry';b.dataset.kind=r.kind;if(r.id===flashId)b.classList.add('new-entry');b.textContent=title(r);const sub=document.createElement('small');sub.textContent=[r.kind,r.due&&`due ${r.due}`,r.done&&'done'].filter(Boolean).join(' · ');b.append(sub);b.onclick=()=>open(r);return b;}
+function entry(r){const b=document.createElement('button');b.className='entry';b.dataset.kind=r.kind;if(r.id===flashId)b.classList.add('new-entry');b.textContent=title(r);if(r.photo){const img=document.createElement('img');img.className='thumb';img.src=r.photo;img.alt='';b.append(img);}const sub=document.createElement('small');sub.textContent=[r.kind,r.due&&`due ${r.due}`,r.done&&'done',r.unsorted&&'needs sorting'].filter(Boolean).join(' · ');b.append(sub);b.onclick=()=>open(r);return b;}
 function empty(text){const p=document.createElement('p');p.className='empty';p.textContent=text;return p;}
 function heading(text){const el=document.createElement('h3');el.textContent=text;return el;}
 function renderRhythm(){const days=writingDays(state.records), n=days.filter(d=>d.wrote).length;$('rhythm-summary').textContent=n?`${n} writing ${n===1?'day':'days'} this week.`:'Make a mark whenever you have something to keep.';const items=days.map(d=>{const li=document.createElement('li');li.className=`day${d.wrote?' wrote':''}${d.today?' today':''}`;li.setAttribute('aria-label',`${d.date}: ${d.wrote?'wrote':'no capture'}`);const dot=document.createElement('i');dot.setAttribute('aria-hidden','true');const label=document.createElement('span');label.textContent=d.label;li.append(dot,label);return li;});$('rhythm-days').replaceChildren(...items);const latest=resume(state.records);$('resume-preview').textContent=latest?title(latest):'Your latest breadcrumb';}
-function render(){renderRhythm();const rows=$('records');rows.replaceChildren();$('library-title').textContent=view==='all'?'Recent captures':'Morning digest';$('count').textContent=`${state.records.length} saved`;
+function render(){renderRhythm();const rows=$('records');rows.replaceChildren();$('library-title').textContent=view==='all'?'Recent captures':view==='digest'?'Morning digest':'Notebook';$('count').textContent=`${state.records.length} saved`;
  if(view==='all'){const list=state.records.map(entry);rows.append(...(list.length?list:[empty('Nothing saved yet. Your captures will show up here.')]));}
+ else if(view==='notebook'){
+  const tabs=document.createElement('div');tabs.className='tabs';
+  for(const [key,label] of [['breadcrumb','Breadcrumbs'],['note','Notes'],['task','Tasks']]){
+   const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-pressed',String(tab===key));b.onclick=()=>{tab=key;render();};tabs.append(b);
+  }
+  const add=document.createElement('button');add.type='button';add.className='tab-add primary';add.textContent=`Add ${tab==='breadcrumb'?'breadcrumb':tab}`;
+  add.onclick=()=>openCapture(tab);
+  const list=state.records.filter(r=>r.kind===tab).map(entry);
+  rows.append(tabs,add,...(list.length?list:[empty(`No ${tab}s yet. Use Add ${tab} above.`)]));
+ }
  else{const d=digest(state.records);rows.append(heading('Today’s three'),...(d.today.length?d.today.map(entry):[empty('No dated tasks due today.')]));rows.append(heading('Left unfinished yesterday'),...((d.yesterday.length||d.breadcrumb)?[...d.yesterday.map(entry),...(d.breadcrumb?[entry(d.breadcrumb)]:[])]:[empty('Nothing recorded for yesterday.')]));}flashId=null;}
 for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{view=button.dataset.view;for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b===button));render();});
 async function keepAwake(){if(!state.keepAwake||document.hidden||lock||!navigator.wakeLock)return;try{lock=await navigator.wakeLock.request('screen');if(!state.keepAwake){await lock.release();lock=null;return;}lock.addEventListener('release',()=>{lock=null;awakeLabel();});}catch{if(!status.classList.contains('warning'))message('This device couldn’t keep the screen awake right now.');}awakeLabel();}
@@ -75,7 +103,17 @@ $('install').addEventListener('click',async()=>{if(!installPrompt)return;await i
 window.addEventListener('appinstalled',()=>{$('install').hidden=true;});
 const standaloneAndroid=location.hostname==='appassets.androidplatform.net';
 if(standaloneAndroid){$('awake').hidden=true;$('privacy-link').hidden=true;}
-if('serviceWorker' in navigator&&!standaloneAndroid)navigator.serviceWorker.register('/sw.js').catch(()=>{if(!status.classList.contains('warning'))message('Offline app setup unavailable in this browser.');});
+let reloading=false;
+if('serviceWorker' in navigator&&!standaloneAndroid){
+ const showUpdate=()=>{const b=$('update');if(b)b.hidden=false;};
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading){reloading=false;location.reload();}});
+ navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(reg=>{
+  if(reg.waiting)showUpdate();
+  reg.addEventListener('updatefound',()=>{const w=reg.installing;if(!w)return;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)showUpdate();});});
+  void reg.update().catch(()=>{});
+ }).catch(()=>{if(!status.classList.contains('warning'))message('Offline app setup unavailable in this browser.');});
+ $('update').addEventListener('click',async()=>{const reg=await navigator.serviceWorker.getRegistration();if(reg?.waiting){reloading=true;reg.waiting.postMessage({type:'SKIP_WAITING'});}else location.reload();});
+}
 updateInk();render();awakeLabel();void keepAwake();
 state.timing??={digestTime:'',taskTime:'',lead:''};
 const timingForm=$('timing-form');
