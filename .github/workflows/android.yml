@@ -2,7 +2,7 @@ name: Takhti Android APK
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   signed-apk:
     if: github.ref == 'refs/heads/android-network' && github.event_name == 'workflow_dispatch' && github.actor == 'tusharjain95'
@@ -75,3 +75,14 @@ jobs:
           path: apk-out/
           retention-days: 14
           if-no-files-found: error
+      - name: Publish the signed APK as a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y%m%d-%H%M)
+          tag="takhti-android-$stamp"
+          gh release create "$tag" apk-out/Takhti-Android.apk apk-out/SHA256SUMS.txt \
+            --title "Takhti Android $stamp" \
+            --notes "Signed Takhti Android build from commit ${{ github.sha }}. Install over any earlier build; the package and signing key are unchanged." \
+            --latest
