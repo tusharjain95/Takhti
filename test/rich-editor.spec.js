@@ -91,3 +91,18 @@ test('an old note with only a caption still opens and keeps its text',async({pag
   await expect(page.locator('#detail-title')).toHaveText('Picked up the draft');
   await expect(page.locator('#detail-body')).toContainText('Next step is the outline.');
 });
+
+test('inline bold and italic survive as runs for the PDF',async({page})=>{
+  await page.goto('/');
+  const rows=await page.evaluate(async()=>{
+    const m=await import('/rich.js');
+    return m.blocksWithRuns('<h1>Title</h1><p>plain <strong>bold</strong> <em>slanted</em> <strong><em>both</em></strong> <a href="https://example.test">a link</a></p><ul><li><strong>item</strong></li></ul><ol><li>step</li></ol>');
+  });
+  const flat=rows.flatMap(row=>row.runs);
+  expect(flat.some(run=>run.text==='bold'&&run.bold&&!run.italic)).toBeTruthy();
+  expect(flat.some(run=>run.text==='slanted'&&run.italic&&!run.bold)).toBeTruthy();
+  expect(flat.some(run=>run.text==='a link'&&run.href==='https://example.test')).toBeTruthy();
+  expect(flat.some(run=>run.text==='both'&&run.bold&&run.italic)).toBeTruthy();
+  expect(rows.find(row=>row.type==='li').marker).toBe('\u2022');
+  expect(rows.filter(row=>row.type==='li')[1].marker).toBe('1.');
+});
