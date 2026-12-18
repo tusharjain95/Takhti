@@ -86,6 +86,7 @@ final class TakhtiCloudBridge {
                 case "ai-key-clear": aiKeyClear(); done(reply,id,200,"{}"); break;
                 case "ai-classify": aiClassify(r,id,reply); break;
                 case "ui-state": dialogOpen=r.optBoolean("dialog",false); break;
+                case "stylus": done(reply,id,200,"{\"present\":"+stylusPresent()+"}"); break;
                 case "attach": attach(id,reply); break;
                 case "open-attachment": openAttachment(r,id,reply); break;
                 case "share-file": shareFile(r,id,reply); break;
@@ -208,6 +209,17 @@ final class TakhtiCloudBridge {
     }
     void endConsent(int status){if(consentReply!=null)done(consentReply,consentId,status,"{}");consentInProgress=false;consentReply=null;consentId=null;}
     void clear(){generation++;ownerToken=workspaceToken=ownerAccount=null;calendarGranted=false;if(credentialCancellation!=null)credentialCancellation.cancel();credentialCancellation=null;loginInProgress=false;endConsent(401);}
+    private boolean stylusPresent(){
+        try{
+            android.hardware.input.InputManager manager=(android.hardware.input.InputManager)device.getSystemService(android.content.Context.INPUT_SERVICE);
+            if(manager==null)return false;
+            for(int id:manager.getInputDeviceIds()){
+                android.view.InputDevice input=manager.getInputDevice(id);
+                if(input!=null&&(input.getSources()&android.view.InputDevice.SOURCE_STYLUS)==android.view.InputDevice.SOURCE_STYLUS)return true;
+            }
+        }catch(Exception ignored){}
+        return false;
+    }
     boolean hasDialog(){return dialogOpen;}
     void clearDialog(){dialogOpen=false;}
     void dispose(){clear();io.shutdownNow();}
