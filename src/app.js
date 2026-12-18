@@ -219,10 +219,12 @@ function renderFiles(r){
 let bodyTimer=0,linkRange=null;
 function bodyRecord(){return state.records.find(r=>r.id===selected);}
 function openBody(r){const box=$('detail-body');box.innerHTML=sanitizeRich(r?.body||'');box.contentEditable=writable?'true':'false';$('rich-toolbar').hidden=!writable;$('link-row').hidden=true;$('link-url').value='';linkRange=null;$('detail-body-hint').textContent=r?.strokes?.length?'The handwriting above stays part of this note. Text and ink both go into the PDF.':'Headings, bold, lists, checklists and links. Everything here goes into the PDF too.';}
-function saveBody(now=false){
+function saveBody(){
  clearTimeout(bodyTimer);
- const run=()=>{const r=bodyRecord();if(!r||!writable)return;const clean=sanitizeRich($('detail-body').innerHTML);if((r.body||'')===clean)return;r.body=clean;persist();cloud?.saved(r,{edited:true});render();};
- if(now)run();else bodyTimer=setTimeout(run,600);
+ const r=bodyRecord();if(!r||!writable)return;
+ const clean=sanitizeRich($('detail-body').innerHTML);
+ if((r.body||'')===clean)return;
+ r.body=clean;persist();cloud?.saved(r,{edited:true});render();
 }
 function syncToolbar(){const bar=$('rich-toolbar');if(!bar||bar.hidden)return;for(const button of bar.querySelectorAll('[data-format]')){const name=button.dataset.format;if(name!=='bold'&&name!=='italic')continue;let on=false;try{on=document.queryCommandState(name);}catch{}button.setAttribute('aria-pressed',String(on));}}
 function inBody(node){return !!node&&$('detail-body').contains(node.nodeType===1?node:node.parentElement);}
@@ -253,7 +255,7 @@ function applyFormat(name){
 }
 $('rich-toolbar').addEventListener('click',event=>{const button=event.target.closest('[data-format]');if(button)applyFormat(button.dataset.format);});
 $('detail-body').addEventListener('input',()=>{saveBody();syncToolbar();});
-$('detail-body').addEventListener('blur',()=>saveBody(true));
+$('detail-body').addEventListener('blur',()=>saveBody());
 $('detail-body').addEventListener('paste',event=>{const text=event.clipboardData?.getData('text/plain');if(text===undefined)return;event.preventDefault();try{document.execCommand('insertText',false,text);}catch{}saveBody();});
 $('detail-body').addEventListener('keydown',event=>{
  if(event.key!=='Enter')return;
@@ -265,10 +267,10 @@ $('detail-body').addEventListener('keydown',event=>{
  });
 });
 $('detail-body').addEventListener('mousedown',event=>{const item=event.target.closest?.('li.check');if(!item)return;const rect=item.getBoundingClientRect();if(event.clientX-rect.left>34)return;event.preventDefault();});
-$('detail-body').addEventListener('click',event=>{const item=event.target.closest?.('li.check');if(!item)return;const rect=item.getBoundingClientRect();if(event.clientX-rect.left>34)return;event.preventDefault();item.setAttribute('data-checked',item.getAttribute('data-checked')==='true'?'false':'true');saveBody(true);});
-detail.addEventListener('close',()=>saveBody(true));
-document.addEventListener('visibilitychange',()=>{if(document.hidden)saveBody(true);});
-window.addEventListener('pagehide',()=>saveBody(true));
+$('detail-body').addEventListener('click',event=>{const item=event.target.closest?.('li.check');if(!item)return;const rect=item.getBoundingClientRect();if(event.clientX-rect.left>34)return;event.preventDefault();item.setAttribute('data-checked',item.getAttribute('data-checked')==='true'?'false':'true');saveBody();});
+detail.addEventListener('close',()=>saveBody());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveBody();});
+window.addEventListener('pagehide',()=>saveBody());
 $('link-add').addEventListener('click',()=>{
  const url=safeHref($('link-url').value);
  if(!url){message('Enter a web address, like example.com.',true);return;}
@@ -280,9 +282,9 @@ $('link-add').addEventListener('click',()=>{
   else document.execCommand('insertHTML',false,`<a href="${escapeText(url)}" target="_blank" rel="noreferrer noopener">${escapeText(url.replace(/^https?:\/\//i,''))}</a>`);
  }catch{}
  $('link-row').hidden=true;$('link-url').value='';linkRange=null;
- saveBody(true);
+ saveBody();
 });
-$('link-remove').addEventListener('click',()=>{$('detail-body').focus();try{document.execCommand('unlink');}catch{}$('link-row').hidden=true;saveBody(true);});
+$('link-remove').addEventListener('click',()=>{$('detail-body').focus();try{document.execCommand('unlink');}catch{}$('link-row').hidden=true;saveBody();});
 function title(r){return r.title||firstLine(r.body)||(r.photo?`Photo ${r.kind}`:`Handwritten ${r.kind}`);}
 function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;openBody(r);renderFiles(r);renderConvert(r);$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();syncSheets();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
 new ResizeObserver(()=>{if(detail.open&&selected){const r=state.records.find(r=>r.id===selected);if(r?.strokes.length)draw($('detail-ink'),r.strokes);}}).observe($('detail-ink'));
