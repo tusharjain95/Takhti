@@ -1,6 +1,9 @@
 package com.takhti.app;
 
 import android.app.Activity;
+import android.content.Intent;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -23,13 +26,15 @@ public final class MainActivity extends Activity {
     private static final String HOME = "https://" + HOST + "/";
     private static final Map<String,String> MIME = new HashMap<>();
     private static final Set<String> ASSETS = new HashSet<>(Arrays.asList(
-        "index.html", "style.css", "app.js", "storage.js", "model.js", "icon-192.png", "icon-512.png", "manifest.webmanifest"
+        "index.html", "privacy.html", "native-cloud.mjs", "connections.mjs", "google-records.mjs", "vision-client.mjs", "style.css", "app.js", "storage.js", "model.js", "icon-192.png", "icon-512.png", "manifest.webmanifest"
     ));
     static {
         MIME.put("html", "text/html"); MIME.put("css", "text/css"); MIME.put("js", "text/javascript");
+        MIME.put("mjs", "text/javascript");
         MIME.put("png", "image/png"); MIME.put("webmanifest", "application/manifest+json");
     }
     private WebView notebook;
+    private TakhtiCloudBridge cloud;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -50,6 +55,13 @@ public final class MainActivity extends Activity {
         w.setAllowContentAccess(false);
         w.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         w.setBlockNetworkLoads(true);
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            cloud=new TakhtiCloudBridge(this);
+            WebViewCompat.addWebMessageListener(notebook,"TakhtiNative",Collections.singleton("https://"+HOST),
+                (view,message,origin,isMainFrame,reply)->{
+                    if(isMainFrame&&isLocal(origin)&&cloud!=null)cloud.receive(message.getData(),reply);
+                });
+        }
         notebook.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) { return !isLocal(req.getUrl()); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
@@ -72,5 +84,9 @@ public final class MainActivity extends Activity {
     }
     private static boolean isLocal(Uri uri) { return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && (uri.getPort() == -1 || uri.getPort() == 443); }
     private static WebResourceResponse missing() { return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, null); }
-    @Override public void onDestroy() { if (notebook != null) notebook.destroy(); super.onDestroy(); }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if(cloud!=null&&requestCode==TakhtiCloudBridge.CONSENT_REQUEST)cloud.onActivityResult(resultCode,data);
+    }
+    @Override public void onDestroy() { if(cloud!=null)cloud.dispose(); if (notebook != null) notebook.destroy(); super.onDestroy(); }
 }
