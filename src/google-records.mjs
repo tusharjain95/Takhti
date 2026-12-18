@@ -15,7 +15,7 @@ export function mergeRevisions(...batches){
   for(const rows of batches)for(const r of rows){if(!validRevision(r))continue;const current=latest.get(r.record.id);
     if(!current||r.updatedAt>current.updatedAt||(r.updatedAt===current.updatedAt&&r.revisionId>current.revisionId))latest.set(r.record.id,r);
   }
-  return [...latest.values()].sort((a,b)=>b.record.createdAt.localeCompare(a.record.createdAt)||b.revisionId.localeCompare(a.revisionId));
+  return [...latest.values()].filter(r=>r.deleted!==true).sort((a,b)=>b.record.createdAt.localeCompare(a.record.createdAt)||b.revisionId.localeCompare(a.revisionId));
 }
 function validRevision(r){return r?.version===1&&typeof r.revisionId==='string'&&/^[a-f0-9-]{36}$/i.test(r.revisionId)&&typeof r.updatedAt==='string'&&Number.isFinite(Date.parse(r.updatedAt))&&typeof r.record?.id==='string'&&typeof r.record.createdAt==='string'&&['breadcrumb','task','note'].includes(r.record.kind)&&Array.isArray(r.record.strokes)&&typeof r.record.title==='string';}
 export async function downloadRevisions(token,fetchImpl=fetch){
