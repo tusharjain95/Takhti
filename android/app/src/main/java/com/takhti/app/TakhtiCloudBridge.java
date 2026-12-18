@@ -55,7 +55,9 @@ final class TakhtiCloudBridge {
     volatile String ownerToken, workspaceToken, ownerAccount, webClientId;
     volatile boolean calendarGranted, dialogOpen;
     volatile int generation;
-    JavaScriptReplyProxy consentReply, attachReply;
+    JavaScriptReplyProxy consentReply, attachReply, permissionReply;
+    String permissionId;
+    MainActivity host;
     String consentId, attachId;
     boolean consentInProgress, consentCalendar, loginInProgress;
     CancellationSignal credentialCancellation;
@@ -87,6 +89,11 @@ final class TakhtiCloudBridge {
                 case "ai-classify": aiClassify(r,id,reply); break;
                 case "ui-state": dialogOpen=r.optBoolean("dialog",false); break;
                 case "stylus": done(reply,id,200,"{\"present\":"+stylusPresent()+"}"); break;
+                case "notify-status": done(reply,id,200,notifyStatus()); break;
+                case "notify-ask": askNotifications(id,reply); break;
+                case "notify-settings": openNotificationSettings(id,reply); break;
+                case "reminder-set": reminderSet(r,id,reply); break;
+                case "reminder-cancel": reminderCancel(r,id,reply); break;
                 case "attach": attach(id,reply); break;
                 case "open-attachment": openAttachment(r,id,reply); break;
                 case "share-file": shareFile(r,id,reply); break;
@@ -421,6 +428,69 @@ final class TakhtiCloudBridge {
                 return saved.isEmpty()?null:saved;
             }
         }finally{c.disconnect();}
+    }
+    void attachWindow(MainActivity activity){host=activity;}
+    private boolean notificationsAllowed(){
+        if(android.os.Build.VERSION.SDK_INT<33)return androidx.core.app.NotificationManagerCompat.from(device).areNotificationsEnabled();
+        return device.checkSelfPermission("android.permission.POST_NOTIFICATIONS")==android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+    private String notifyStatus(){
+        boolean granted=notificationsAllowed();
+        boolean askable=android.os.Build.VERSION.SDK_INT>=33&&!granted&&!askedBefore();
+        return "{\"granted\":"+granted+",\"askable\":"+askable+"}";
+    }
+    private boolean askedBefore(){try{return store!=null&&store.getBoolean("askedNotifications",false);}catch(Exception e){return false;}}
+    private void markAsked(){try{if(store!=null)store.edit().putBoolean("askedNotifications",true).apply();}catch(Exception ignored){}}
+    private void askNotifications(String id,JavaScriptReplyProxy reply){
+        if(notificationsAllowed()){done(reply,id,200,"{\"granted\":true}");return;}
+        if(android.os.Build.VERSION.SDK_INT<33){done(reply,id,200,"{\"granted\":false}");return;}
+        if(permissionReply!=null){done(reply,id,409,"{}");return;}
+        markAsked();
+        permissionReply=reply;permissionId=id;
+        if(host==null){done(reply,id,200,"{\"granted\":false}");permissionReply=null;permissionId=null;return;}
+        device.runOnUiThread(()->{
+            try{host.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},MainActivity.NOTIFICATION_REQUEST);}
+            catch(Exception e){endPermission();}
+        });
+    }
+    void onPermissionResult(int requestCode,int[] results){
+        if(requestCode!=MainActivity.NOTIFICATION_REQUEST)return;
+        endPermission();
+    }
+    private void endPermission(){
+        JavaScriptReplyProxy reply=permissionReply;String id=permissionId;
+        permissionReply=null;permissionId=null;
+        if(reply!=null&&id!=null)done(reply,id,200,"{\"granted\":"+notificationsAllowed()+"}");
+    }
+    private void openNotificationSettings(String id,JavaScriptReplyProxy reply){
+        try{
+            Intent settings=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,device.getPackageName())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            device.startActivity(settings);
+            done(reply,id,200,"{}");
+        }catch(Exception e){done(reply,id,503,"{}");}
+    }
+    private void reminderSet(JSONObject r,String id,JavaScriptReplyProxy reply){
+        String recordId=r.optString("id",""),title=r.optString("title","Takhti task");
+        long at=r.optLong("at",0);
+        if(recordId.isEmpty()||at<=0){done(reply,id,400,"{}");return;}
+        try{
+            ReminderStore store=new ReminderStore(device);
+            if(at<=System.currentTimeMillis()){ReminderStore.cancel(device,recordId);store.remove(recordId);done(reply,id,200,"{\"scheduled\":false}");return;}
+            ReminderStore.schedule(device,recordId,title,at);
+            store.put(recordId,title,at);
+            done(reply,id,200,"{\"scheduled\":true}");
+        }catch(Exception e){done(reply,id,503,"{}");}
+    }
+    private void reminderCancel(JSONObject r,String id,JavaScriptReplyProxy reply){
+        String recordId=r.optString("id","");
+        if(recordId.isEmpty()){done(reply,id,400,"{}");return;}
+        try{
+            ReminderStore.cancel(device,recordId);
+            new ReminderStore(device).remove(recordId);
+            done(reply,id,200,"{}");
+        }catch(Exception e){done(reply,id,503,"{}");}
     }
     private SharedPreferences openAiStore(){
         try{
