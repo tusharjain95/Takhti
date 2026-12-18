@@ -6,7 +6,7 @@ try{
  await p.route(`${o}/**`,async route=>{const {pathname}=new URL(route.request().url());const file=pathname==='/'?'index.html':pathname.slice(1); if (!/^[\w.-]+$/.test(file))return route.fulfill({status:404});const body=await readFile(new URL(`../app/build/generated/takhtiAssets/${file}`,import.meta.url));return route.fulfill({body,contentType:file.endsWith('.js')||file.endsWith('.mjs')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.png')?'image/png':'text/html'});});
  await p.addInitScript(()=>{
   window.testEvents=[];
-  window.TakhtiNative={postMessage(raw){const msg=JSON.parse(raw);window.testEvents.push({command:msg.command,url:msg.url,method:msg.method});let out={};
+  window.TakhtiNative={postMessage(raw){const msg=JSON.parse(raw);window.testEvents.push({command:msg.command,url:msg.url,method:msg.method,dialog:msg.dialog});let out={};
    if(msg.command==='restore')out={linked:true,calendar:true};
    if(msg.command==='ai-key-status')out={saved:true};
    if(msg.command==='ai-classify')out={mode:'classified',result:{kind:'breadcrumb',title:'Pick up here',dueDate:'',unclear:false}};
@@ -32,6 +32,13 @@ try{
  assert(seen.some(x=>x.command==='ai-key-status'));
  assert(seen.every(x=>!x.url||x.url.startsWith('/api/')||x.url.startsWith('https://www.googleapis.com/')));
  assert(seen.every(x=>x.command!=='ai-key-save'||typeof x.url==='undefined'));
+ await p.getByRole('button',{name:'Pick up here breadcrumb'}).click();
+ await p.waitForTimeout(250);
+ const opened=await p.evaluate(()=>window.testEvents.some(x=>x.command==='ui-state'&&x.dialog===true));
+ await p.locator('#entry-dialog').click({position:{x:6,y:6}});
+ await p.waitForTimeout(250);
+ const closed=await p.evaluate(()=>{const s=window.testEvents.filter(x=>x.command==='ui-state');return s.length>1&&s[s.length-1].dialog===false&&!document.getElementById('entry-dialog').open;});
+ assert(opened);assert(closed);
  if(process.env.TAKHTI_PREVIEW){await p.locator('#takhti-settings').scrollIntoViewIfNeeded();await p.screenshot({path:process.env.TAKHTI_PREVIEW});}
  console.log('Packaged Android web assets: native sign-in, Drive revision upload and auto-sort wired; test used simulated native replies, no Google account or Gemini request.');
 }catch(e){console.log('page errors:',errs.slice(0,5));console.log(await p.evaluate(()=>({events:window.testEvents,status:document.getElementById("status")?.textContent,cloud:document.getElementById("cloud-status")?.textContent,entries:document.getElementById("records")?.textContent})));throw e;}finally{await b.close();}
