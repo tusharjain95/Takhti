@@ -217,6 +217,20 @@ function renderFiles(r){
  $('detail-files-empty').hidden=files.length>0;
 }
 let bodyTimer=0,linkRange=null;
+function listen(el,type,fn){if(el)el.addEventListener(type,fn);}
+function settingsFailure(error){
+ const text=String(error?.message||error||'Unknown error');
+ console.error('Takhti settings failed',error);
+ const panel=$('cloud-state');
+ if(!panel)return;
+ panel.hidden=false;
+ const note=document.createElement('p');
+ note.className='warning';
+ note.textContent='Settings could not load: '+text+'. Reload the app; if it stays empty, tell us and use the previous build.';
+ panel.replaceChildren(note);
+}
+window.addEventListener('error',event=>{const panel=$('cloud-state');if(!panel||!panel.hidden)return;if(event.error)settingsFailure(event.error);});
+window.addEventListener('unhandledrejection',event=>{const panel=$('cloud-state');if(!panel||!panel.hidden)return;settingsFailure(event.reason);});
 function bodyRecord(){return state.records.find(r=>r.id===selected);}
 function openBody(r){const box=$('detail-body');box.innerHTML=sanitizeRich(r?.body||'');box.contentEditable=writable?'true':'false';$('rich-toolbar').hidden=!writable;$('link-row').hidden=true;$('link-url').value='';linkRange=null;$('detail-body-hint').textContent=r?.strokes?.length?'The handwriting above stays part of this note. Text and ink both go into the PDF.':'Headings, bold, lists, checklists and links. Everything here goes into the PDF too.';}
 function saveBody(){
@@ -253,11 +267,11 @@ function applyFormat(name){
  }catch{}
  saveBody();syncToolbar();
 }
-$('rich-toolbar').addEventListener('click',event=>{const button=event.target.closest('[data-format]');if(button)applyFormat(button.dataset.format);});
-$('detail-body').addEventListener('input',()=>{saveBody();syncToolbar();});
-$('detail-body').addEventListener('blur',()=>saveBody());
-$('detail-body').addEventListener('paste',event=>{const text=event.clipboardData?.getData('text/plain');if(text===undefined)return;event.preventDefault();try{document.execCommand('insertText',false,text);}catch{}saveBody();});
-$('detail-body').addEventListener('keydown',event=>{
+listen($('rich-toolbar'),'click',event=>{const button=event.target.closest('[data-format]');if(button)applyFormat(button.dataset.format);});
+listen($('detail-body'),'input',()=>{saveBody();syncToolbar();});
+listen($('detail-body'),'blur',()=>saveBody());
+listen($('detail-body'),'paste',event=>{const text=event.clipboardData?.getData('text/plain');if(text===undefined)return;event.preventDefault();try{document.execCommand('insertText',false,text);}catch{}saveBody();});
+listen($('detail-body'),'keydown',event=>{
  if(event.key!=='Enter')return;
  const current=closestInBody(window.getSelection()?.anchorNode,'li');
  if(!current||!current.classList.contains('check'))return;
@@ -266,12 +280,12 @@ $('detail-body').addEventListener('keydown',event=>{
   if(next&&next!==current&&next.classList.contains('check'))next.setAttribute('data-checked','false');
  });
 });
-$('detail-body').addEventListener('mousedown',event=>{const item=event.target.closest?.('li.check');if(!item)return;const rect=item.getBoundingClientRect();if(event.clientX-rect.left>34)return;event.preventDefault();});
-$('detail-body').addEventListener('click',event=>{const item=event.target.closest?.('li.check');if(!item)return;const rect=item.getBoundingClientRect();if(event.clientX-rect.left>34)return;event.preventDefault();item.setAttribute('data-checked',item.getAttribute('data-checked')==='true'?'false':'true');saveBody();});
-detail.addEventListener('close',()=>saveBody());
+listen($('detail-body'),'mousedown',event=>{const item=event.target.closest?.('li.check');if(!item)return;const rect=item.getBoundingClientRect();if(event.clientX-rect.left>34)return;event.preventDefault();});
+listen($('detail-body'),'click',event=>{const item=event.target.closest?.('li.check');if(!item)return;const rect=item.getBoundingClientRect();if(event.clientX-rect.left>34)return;event.preventDefault();item.setAttribute('data-checked',item.getAttribute('data-checked')==='true'?'false':'true');saveBody();});
+listen(detail,'close',()=>saveBody());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveBody();});
 window.addEventListener('pagehide',()=>saveBody());
-$('link-add').addEventListener('click',()=>{
+listen($('link-add'),'click',()=>{
  const url=safeHref($('link-url').value);
  if(!url){message('Enter a web address, like example.com.',true);return;}
  $('detail-body').focus();
@@ -284,7 +298,7 @@ $('link-add').addEventListener('click',()=>{
  $('link-row').hidden=true;$('link-url').value='';linkRange=null;
  saveBody();
 });
-$('link-remove').addEventListener('click',()=>{$('detail-body').focus();try{document.execCommand('unlink');}catch{}$('link-row').hidden=true;saveBody();});
+listen($('link-remove'),'click',()=>{$('detail-body').focus();try{document.execCommand('unlink');}catch{}$('link-row').hidden=true;saveBody();});
 function title(r){return r.title||firstLine(r.body)||(r.photo?`Photo ${r.kind}`:`Handwritten ${r.kind}`);}
 function open(r){selected=r.id;$('detail-title').textContent=title(r);$('detail-kind').textContent=r.kind;$('detail-date').textContent=r.due?`Due ${r.due}`:new Date(r.createdAt).toLocaleString();$('detail-paper').hidden=!r.strokes.length;const pw=$('detail-photo-wrap');if(r.photo){pw.hidden=false;$('detail-photo').src=r.photo;}else{pw.hidden=true;$('detail-photo').removeAttribute('src');}$('detail-done').hidden=!writable||r.kind==='note';$('detail-delete').hidden=!writable;openBody(r);renderFiles(r);renderConvert(r);$('detail-done').textContent=r.done?'Reopen':'Mark done';detail.showModal();syncSheets();if(r.strokes.length)draw($('detail-ink'),r.strokes);}
 new ResizeObserver(()=>{if(detail.open&&selected){const r=state.records.find(r=>r.id===selected);if(r?.strokes.length)draw($('detail-ink'),r.strokes);}}).observe($('detail-ink'));
@@ -378,4 +392,4 @@ timingForm.addEventListener('submit',async e=>{e.preventDefault();if(!timingForm
  const ok=await persist();$('cloud-status').textContent=ok?'Reminder times saved on this device.':'Reminder times could not be saved on this device.';
 });
 window.addEventListener('focus',morning);document.addEventListener('visibilitychange',morning);setInterval(morning,60_000);morning();
-if(!standaloneAndroid&&writable)void import('./connections.mjs').then(m=>m.connectNotebook({state,persist,render,autoSave,cancelVision,onStatus:message})).then(x=>{cloud=x;}).catch(()=>{});
+if(!standaloneAndroid&&writable)void import('./connections.mjs').then(m=>m.connectNotebook({state,persist,render,autoSave,cancelVision,onStatus:message})).then(x=>{cloud=x;}).catch(settingsFailure);
