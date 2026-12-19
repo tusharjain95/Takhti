@@ -6,6 +6,7 @@ test('canvas, undo, four-second idle signal, restore and offline breadcrumb',asy
  await draw(page);await expect(page.getByRole('button',{name:'Undo'})).toBeEnabled();await page.getByRole('button',{name:'Undo'}).click();await expect(page.getByRole('button',{name:'Save capture'})).toBeDisabled();
  await draw(page);await expect(page.getByRole('status')).toContainText('Capture ready',{timeout:6500});await store(page,'Breadcrumb','Resume the draft');
  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));await expect.poll(()=>page.evaluate(()=>!!navigator.serviceWorker.controller)).toBeTruthy();
+ await expect.poll(()=>page.evaluate(()=>new Promise(resolve=>{const open=indexedDB.open('takhti-notebook',1);open.onsuccess=()=>{const read=open.result.transaction('notebook').objectStore('notebook').get('state');read.onsuccess=()=>resolve(read.result?.records?.length||0);read.onerror=()=>resolve(0);};open.onerror=()=>resolve(0);})),{timeout:5000}).toBeGreaterThan(0);
  await context.setOffline(true);await page.reload();await page.getByRole('button',{name:'What was I doing?'}).click();await expect(page.locator('#detail-title')).toHaveText('Resume the draft');await expect(page.locator('#detail-ink')).toBeVisible();await page.getByRole('button',{name:'Mark done'}).click();await page.getByRole('button',{name:'What was I doing?'}).click();await expect(page.getByRole('status')).toContainText('No open breadcrumb');expect(errors).toEqual([]);
 });
 test('phone layout stays inside viewport; focus, task, digest and text safety',async({page})=>{
