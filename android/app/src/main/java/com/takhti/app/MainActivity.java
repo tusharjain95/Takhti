@@ -30,9 +30,6 @@ public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/";
     private static final Map<String,String> MIME = new HashMap<>();
-    private static final Set<String> ASSETS = new HashSet<>(Arrays.asList(
-        "index.html", "privacy.html", "native-cloud.mjs", "connections.mjs", "google-records.mjs", "vision-client.mjs", "export.mjs", "pdf.mjs", "style.css", "app.js", "storage.js", "model.js", "icon-192.png", "icon-512.png", "manifest.webmanifest"
-    ));
     static {
         MIME.put("html", "text/html"); MIME.put("css", "text/css"); MIME.put("js", "text/javascript");
         MIME.put("mjs", "text/javascript");
@@ -74,12 +71,17 @@ public final class MainActivity extends Activity {
                 String name = uri.getPath();
                 if (name == null || "/".equals(name)) name = "/index.html";
                 name = name.substring(1);
-                if (!ASSETS.contains(name)) return missing();
+                // Serve whatever the build packaged, so a new module can never be
+                // blocked by a stale allow-list. Path traversal and unknown types are refused.
+                if (name.contains("/") || name.contains("..")) return missing();
                 try {
                     String suffix = name.substring(name.lastIndexOf('.') + 1);
                     String mime = MIME.get(suffix);
-                    return new WebResourceResponse(mime, mime.startsWith("image/") ? null : "UTF-8", 200, "OK",
-                        Collections.singletonMap("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"), getAssets().open(name));
+                    if (mime == null) return missing();
+                    Map<String,String> headers = new HashMap<>();
+                    headers.put("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+                    headers.put("Cache-Control", "no-store");
+                    return new WebResourceResponse(mime, mime.startsWith("image/") ? null : "UTF-8", 200, "OK", headers, getAssets().open(name));
                 } catch (IOException e) { return missing(); }
             }
         });
